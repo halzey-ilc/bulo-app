@@ -273,7 +273,7 @@ export default function Deliveries() {
         </View>
         )}
         {!geoProblem && onShift && live.background === 'foreground' && (
-          <Touchable haptic onPress={() => void live.enableBackground().then((r) => r !== 'on' && Linking.openSettings())} style={styles.geoPill}>
+          <Touchable haptic onPress={() => void live.enableBackground().then((r) => { if (r !== 'on') void Linking.openSettings(); })} style={styles.geoPill}>
             <Icon name="info" size={14} color={colors.coffee} />
             <T v="caption" color={colors.coffee} style={{ fontFamily: fonts.extrabold, letterSpacing: 0 }}>
               Видно, только пока приложение открыто

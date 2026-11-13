@@ -323,9 +323,9 @@ export class OneCPushService implements OnModuleInit, OnModuleDestroy {
     const out: YarosGood[] = [];
     let after: string | null = null;
     for (let page = 0; page < 500; page++) {
-      const q = after ? `?prodID=${encodeURIComponent(after)}&amount=${PAGE}` : `?amount=${PAGE}`;
-      const chunk = await this.list<YarosGood>(`/goods${q}`, 'goods');
-      const fresh = chunk.filter((g) => g && g.ID && !out.some((x) => x.ID === g.ID));
+      const q: string = after ? `?prodID=${encodeURIComponent(after)}&amount=${PAGE}` : `?amount=${PAGE}`;
+      const chunk: YarosGood[] = await this.list<YarosGood>(`/goods${q}`, 'goods');
+      const fresh = chunk.filter((g: YarosGood) => g && g.ID && !out.some((x) => x.ID === g.ID));
       out.push(...fresh);
       if (chunk.length < PAGE || !fresh.length) return out;
       after = chunk[chunk.length - 1].ID;

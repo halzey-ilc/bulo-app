@@ -11,7 +11,7 @@ import { branchHours, switchBranch, useBranch } from '../lib/branch';
 import { setCached } from '../lib/cache';
 import { money } from '../lib/format';
 import { invalidateOrders, Q, useQuery } from '../lib/queries';
-import { toast } from '../store/ui';
+import { confirmDialog, toast } from '../store/ui';
 import { colors, fonts, radius, shadows, space } from '../theme';
 import { Sheet } from './admin/kit';
 import { Icon, IconName } from './Icon';
@@ -95,6 +95,7 @@ export function LoyaltyCard({ loyalty, onSignIn }: { loyalty?: Loyalty | null; o
   const every = loyalty?.every ?? 7;
   const stamps = loyalty?.stamps ?? 0;
   const anim = useRef(new Animated.Value(0)).current;
+  const [rules, setRules] = useState(false);
   useEffect(() => {
     anim.setValue(0);
     Animated.timing(anim, { toValue: 1, duration: 700, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
@@ -107,7 +108,7 @@ export function LoyaltyCard({ loyalty, onSignIn }: { loyalty?: Loyalty | null; o
       : `Ещё ${loyalty.untilFree - 1} ${cups(loyalty.untilFree - 1)} — и ${every}-й в подарок`;
   return (
     <FadeIn>
-      <Touchable onPress={onSignIn} disabled={!onSignIn} style={styles.loyalty} scaleTo={0.98}>
+      <Touchable onPress={onSignIn ?? (() => setRules(true))} style={styles.loyalty} scaleTo={0.98}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
           <View style={styles.loyaltyTag}>
             <Icon name="gift" size={14} color={colors.coffee} strokeWidth={2} />
@@ -148,9 +149,32 @@ export function LoyaltyCard({ loyalty, onSignIn }: { loyalty?: Loyalty | null; o
           })}
         </View>
         <T v="small" color="rgba(255,255,255,0.9)" style={{ fontFamily: fonts.semibold }}>
-          {loyalty ? 'Штамп ставится за каждый кофе, когда бронь подтверждена. Подарок спишется сам.' : 'Войдите по номеру — и копите штампы за каждый кофе'}
+          {loyalty ? 'Нажмите, чтобы узнать, как работает акция' : 'Войдите по номеру — и копите штампы за каждый кофе'}
         </T>
       </Touchable>
+      <Sheet visible={rules} onClose={() => setRules(false)} title={`Каждый ${every}-й кофе — в подарок`}>
+        {[
+          ['coffee', 'Штамп за каждый кофе', 'Бронируйте кофе в приложении: каждый напиток из кофейного меню — один штамп. Два латте — два штампа.'],
+          ['check', 'Когда ставится штамп', 'Когда кафе подтвердит бронь. Отменённые и неподтверждённые брони не считаются.'],
+          ['gift', `${every}-й — бесплатно`, `Набрали ${every - 1} — следующий кофе в подарок. Скидка вычтется сама прямо при брони: вы увидите «Кофе в подарок» в корзине. Если в брони несколько напитков, в подарок идёт самый недорогой.`],
+          ['cash', 'Ничего показывать не нужно', 'Кассир видит подарок в вашей брони — сумма к оплате уже без него.'],
+        ].map(([icon, title, text]) => (
+          <View key={title} style={{ flexDirection: 'row', gap: space.md }}>
+            <Icon name={icon as IconName} size={22} color={colors.mango} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <T v="bodyStrong">{title}</T>
+              <T v="small" color={colors.textMuted}>
+                {text}
+              </T>
+            </View>
+          </View>
+        ))}
+        {loyalty && (
+          <T v="small" color={colors.textMuted}>
+            Сейчас в карте {loyalty.stamps} из {every}. Всего вы взяли {loyalty.total} кофе.
+          </T>
+        )}
+      </Sheet>
     </FadeIn>
   );
 }
@@ -296,21 +320,21 @@ export function PaymentPanel({ order, onChanged }: { order: Order; onChanged: (o
   const closed = order.status === 'CANCELLED' || order.status === 'REJECTED';
   if (closed) return null;
 
-  const claim = async (withReceipt: boolean) => {
-    let receipt: ImagePicker.ImagePickerAsset | undefined;
-    if (withReceipt) {
-      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
-      if (r.canceled || !r.assets?.[0]) return;
-      receipt = r.assets[0];
-    }
+  /** Отправить чек: скриншот перевода или фото чека из галереи. Без чека оплату не проверить. */
+  const sendReceipt = async () => {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+    if (r.canceled || !r.assets?.[0]) return;
+    const receipt = r.assets[0];
     setBusy(true);
     try {
-      const o = await Orders.claimPaid(
-        order.id,
-        receipt ? { uri: receipt.uri, mimeType: receipt.mimeType, fileName: receipt.fileName, file: (receipt as { file?: Blob }).file } : undefined,
-      );
+      const o = await Orders.claimPaid(order.id, {
+        uri: receipt.uri,
+        mimeType: receipt.mimeType,
+        fileName: receipt.fileName,
+        file: (receipt as { file?: Blob }).file,
+      });
       hapticSuccess();
-      toast.success('Спасибо! Менеджер проверит оплату и подтвердит заказ');
+      toast.success('Чек отправлен. Как только деньги поступят, заказ подтвердится');
       setCached(Q.order(order.id).key, o);
       invalidateOrders();
       pay.reload();
@@ -354,6 +378,7 @@ export function PaymentPanel({ order, onChanged }: { order: Order; onChanged: (o
 
   if (pay.loading) return <Skeleton style={{ height: 220, borderRadius: radius.xl }} />;
   const claimed = !!(p?.claimedAt ?? order.paymentClaimedAt);
+  const myReceipt = photoSrc(order.receiptUrl);
 
   return (
     <View style={styles.payCard}>
@@ -368,39 +393,79 @@ export function PaymentPanel({ order, onChanged }: { order: Order; onChanged: (o
       </View>
 
       {claimed ? (
-        <View style={[styles.payState, { backgroundColor: colors.iceCube }]}>
-          <Icon name="hourglass" size={22} color={colors.blueberry} />
-          <View style={{ flex: 1 }}>
-            <T v="bodyStrong" color={colors.blueberry}>
-              Проверяем оплату
-            </T>
-            <T v="small" color={colors.blueberry}>
-              Как только менеджер увидит деньги, заказ подтвердится — придёт уведомление
-            </T>
+        <>
+          <View style={[styles.payState, { backgroundColor: colors.iceCube }]}>
+            <Icon name="hourglass" size={22} color={colors.blueberry} />
+            <View style={{ flex: 1 }}>
+              <T v="bodyStrong" color={colors.blueberry}>
+                Оплата на проверке
+              </T>
+              <T v="small" color={colors.blueberry}>
+                Сотрудник сверит чек с поступлением и подтвердит заказ. Придёт уведомление
+              </T>
+            </View>
           </View>
-        </View>
-      ) : method === 'QR' ? (
-        p?.qr ? (
-          <QrBlock info={p} />
-        ) : (
-          <T v="small" color={colors.textMuted}>
-            QR для оплаты ещё не настроен — оплатите наличными или уточните у менеджера.
-          </T>
-        )
-      ) : p?.bank ? (
-        <BankBlock info={p} />
+          {!!myReceipt && (
+            <View style={styles.receipt}>
+              <Image source={{ uri: myReceipt }} style={{ width: 56, height: 56, borderRadius: 10 }} contentFit="cover" />
+              <T v="small" color={colors.textMuted} style={{ flex: 1 }}>
+                Ваш чек отправлен
+              </T>
+              <Button title="Заменить" kind="ghost" small loading={busy} onPress={sendReceipt} />
+            </View>
+          )}
+        </>
       ) : (
-        <T v="small" color={colors.textMuted}>
-          Реквизиты скоро появятся. Менеджер пришлёт их вам — или выберите оплату по QR.
-        </T>
+        <>
+          {!!order.paymentIssue && (
+            <View style={[styles.payState, { backgroundColor: colors.dangerSoft }]}>
+              <Icon name="info" size={22} color={colors.danger} />
+              <View style={{ flex: 1 }}>
+                <T v="bodyStrong" color={colors.danger}>
+                  Оплата не найдена
+                </T>
+                <T v="small" color={colors.danger}>
+                  {order.paymentIssue}. Проверьте перевод и отправьте чек ещё раз
+                </T>
+              </View>
+            </View>
+          )}
+          <Step n={1} text={method === 'QR' ? `Оплатите ${money(order.total)} по QR` : `Переведите ${money(order.total)} на счёт`} />
+          {method === 'QR' ? (
+            p?.qr ? (
+              <QrBlock info={p} />
+            ) : (
+              <T v="small" color={colors.textMuted}>
+                QR для оплаты ещё не настроен — уточните у менеджера.
+              </T>
+            )
+          ) : p?.bank ? (
+            <BankBlock info={p} />
+          ) : (
+            <T v="small" color={colors.textMuted}>
+              Реквизиты скоро появятся — уточните у менеджера.
+            </T>
+          )}
+          <Step n={2} text="Сделайте скриншот перевода или сохраните чек в банке" />
+          <Step n={3} text="Отправьте его сюда — без чека оплату не проверить" />
+          <Button title="Отправить чек об оплате" icon="camera" loading={busy} onPress={sendReceipt} />
+        </>
       )}
+    </View>
+  );
+}
 
-      {!claimed && (
-        <View style={{ gap: space.sm }}>
-          <Button title="Я оплатил" icon="check" loading={busy} onPress={() => claim(false)} />
-          <Button title="Приложить чек" kind="secondary" icon="camera" small disabled={busy} onPress={() => claim(true)} />
-        </View>
-      )}
+function Step({ n, text }: { n: number; text: string }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+      <View style={styles.stepNum}>
+        <T v="caption" color={colors.white} style={{ fontFamily: fonts.extrabold, letterSpacing: 0 }}>
+          {n}
+        </T>
+      </View>
+      <T v="bodyStrong" style={{ flex: 1 }}>
+        {text}
+      </T>
     </View>
   );
 }
@@ -521,12 +586,14 @@ export function StaffPaymentPanel({
   canMarkPaid,
   onConfirm,
   onMarkPaid,
+  onChanged,
 }: {
   order: Order;
   canConfirm: boolean;
   canMarkPaid: boolean;
   onConfirm: () => void;
   onMarkPaid: () => void;
+  onChanged?: () => void;
 }) {
   const [zoom, setZoom] = useState(false);
   const closed = order.status === 'CANCELLED' || order.status === 'REJECTED';
@@ -546,7 +613,7 @@ export function StaffPaymentPanel({
             {order.paidAt
               ? 'Оплата получена'
               : order.paymentClaimedAt
-                ? 'Покупатель сообщил, что оплатил — проверьте поступление'
+                ? 'Пришёл чек — сверьте с поступлением в банке'
                 : canConfirm
                   ? method === 'CASH'
                     ? 'Оплата наличными при получении — примите заказ'
@@ -567,12 +634,39 @@ export function StaffPaymentPanel({
           <Icon name="eye" size={20} color={colors.textMuted} />
         </Touchable>
       )}
-      {canConfirm && (
-        <Button
-          title={method === 'CASH' ? 'Принять заказ' : 'Оплата получена — подтвердить'}
-          icon="check"
-          onPress={onConfirm}
-        />
+      {!!order.paymentIssue && !order.paidAt && !order.paymentClaimedAt && (
+        <T v="small" color={colors.danger}>
+          Оплата не найдена: {order.paymentIssue}. Ждём новый чек
+        </T>
+      )}
+      {canConfirm && method === 'CASH' && <Button title="Принять заказ" icon="check" onPress={onConfirm} />}
+      {/* QR и перевод: подтверждаем, только сверив чек с поступлением в банке */}
+      {canConfirm && method !== 'CASH' && order.paymentClaimedAt && (
+        <>
+          <Button title="Деньги пришли — подтвердить" icon="check" onPress={onConfirm} />
+          <Button
+            title="Оплата не найдена"
+            kind="ghost"
+            small
+            onPress={() =>
+              confirmDialog({
+                title: 'Оплата не найдена',
+                message: 'Покупатель увидит причину и сможет отправить другой чек.',
+                confirmText: 'Отправить',
+                input: { placeholder: 'Например: перевод не поступил, сумма меньше', required: true },
+                onConfirm: async (reason) => {
+                  await Orders.rejectPayment(order.id, reason);
+                  toast.info('Покупатель увидит, что оплата не найдена');
+                  invalidateOrders();
+                  onChanged?.();
+                },
+              })
+            }
+          />
+        </>
+      )}
+      {canConfirm && method !== 'CASH' && !order.paymentClaimedAt && (
+        <Button title="Деньги пришли без чека — подтвердить" kind="secondary" small icon="check" onPress={onConfirm} />
       )}
       {!canConfirm && canMarkPaid && <Button title="Деньги получены" kind="secondary" icon="cash" small onPress={onMarkPaid} />}
       <Sheet visible={zoom} onClose={() => setZoom(false)} title="Чек об оплате">
@@ -689,6 +783,7 @@ const styles = StyleSheet.create({
   radioActive: { borderColor: colors.mango },
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.mango },
   payCard: { backgroundColor: colors.white, borderRadius: radius.xl, padding: space.lg, gap: space.md, ...shadows.soft },
+  stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.mango, alignItems: 'center', justifyContent: 'center' },
   payState: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg },
   qrFrame: { padding: 12, borderRadius: radius.xl, backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.border },
   copyRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border },

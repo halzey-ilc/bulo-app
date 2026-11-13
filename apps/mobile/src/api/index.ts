@@ -96,9 +96,11 @@ export const Orders = {
   confirm: (id: string, dto: { paymentMethod?: PaymentMethod; paid?: boolean; comment?: string } = {}) =>
     api.post<Order>(`/orders/${id}/confirm`, dto),
   payment: (id: string) => api.get<PaymentInfo>(`/orders/${id}/payment`),
-  /** «Я оплатил» — с фото чека или без */
-  claimPaid: (id: string, receipt?: { uri: string; mimeType?: string | null; fileName?: string | null; file?: Blob | null }) =>
-    receipt ? uploadForm<Order>(`/orders/${id}/paid`, receipt) : api.post<Order>(`/orders/${id}/paid`),
+  /** «Я оплатил» — только с чеком или скриншотом перевода */
+  claimPaid: (id: string, receipt: { uri: string; mimeType?: string | null; fileName?: string | null; file?: Blob | null }) =>
+    uploadForm<Order>(`/orders/${id}/paid`, receipt),
+  /** Сотрудник: оплата по чеку не найдена */
+  rejectPayment: (id: string, reason: string) => api.post<Order>(`/orders/${id}/payment/reject`, { reason }),
   loyalty: () => api.get<Loyalty>('/orders/loyalty'),
   tracking: (id: string) => api.get<Tracking>(`/orders/${id}/tracking`),
 };

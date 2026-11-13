@@ -47,6 +47,17 @@ export default function SettingsScreen() {
   const persona = usePersona();
   const isAdmin = persona === 'admin';
   const s = useLoad(() => Admin.settings(), [], { refetchOnFocus: false });
+  // категории меню кофейни: какие напитки дают штамп акции
+  const cats = useLoad(() => Admin.categories(), [], { refetchOnFocus: false });
+  const cafeCats = (cats.data ?? []).filter((c) => !!c.section);
+  const togglePromo = async (id: string, v: boolean) => {
+    try {
+      await Admin.updateCategory(id, { promoCoffee: v });
+      cats.setData((list) => list?.map((c) => (c.id === id ? { ...c, promoCoffee: v } : c)));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
   const [f, setF] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -133,7 +144,11 @@ export default function SettingsScreen() {
         <Group>
           <ToggleRow
             title={`Каждый ${every >= 2 ? every : 'N'}-й кофе — бесплатно`}
-            subtitle="Считаются напитки из категорий «Горячий кофе» и «Холодный кофе»"
+            subtitle={
+              cafeCats.some((c) => c.promoCoffee)
+                ? `Штамп дают: ${cafeCats.filter((c) => c.promoCoffee).map((c) => `«${c.name}»`).join(', ')}`
+                : 'Отметьте ниже, какие напитки дают штамп'
+            }
             value={f.promoEnabled}
             onChange={(v) => setF({ ...f, promoEnabled: v })}
             disabled={ro}
@@ -145,6 +160,16 @@ export default function SettingsScreen() {
                 <Chip key={n} label={`${n}-й`} active={f.promoEvery === n} onPress={() => !ro && set('promoEvery')(n)} />
               ))}
             </View>
+          )}
+          {f.promoEnabled && cafeCats.length > 0 && (
+            <>
+              <T v="small" color={colors.textMuted}>
+                Какие напитки дают штамп (1 напиток = 1 штамп). Подарком становится самый недорогой из них в брони.
+              </T>
+              {cafeCats.map((c) => (
+                <ToggleRow key={c.id} title={c.name} subtitle={c.section ?? undefined} value={!!c.promoCoffee} onChange={(v) => void togglePromo(c.id, v)} disabled={ro} />
+              ))}
+            </>
           )}
         </Group>
 

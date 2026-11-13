@@ -72,6 +72,55 @@ export class DeliveryService {
     return { ok: true };
   }
 
+  /** Курьеры для админа и менеджера: на линии или с заказами в пути. Точка старше 10 минут — «нет связи». */
+  async overview() {
+    const couriers = await this.prisma.user.findMany({
+      where: {
+        role: 'COURIER',
+        status: 'ACTIVE',
+        OR: [{ onShiftSince: { not: null } }, { courierOrders: { some: { status: 'SHIPPED' } } }],
+      },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        onShiftSince: true,
+        courierOrders: {
+          where: { status: 'SHIPPED' },
+          include: { partner: { select: { name: true } } },
+          orderBy: { shippedAt: 'asc' },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+    const now = Date.now();
+    const list = await Promise.all(
+      couriers.map(async (c) => {
+        const p = await this.prisma.courierPosition.findFirst({ where: { userId: c.id }, orderBy: { createdAt: 'desc' } });
+        const ageSec = p ? Math.round((now - p.createdAt.getTime()) / 1000) : null;
+        return {
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          onShift: !!c.onShiftSince,
+          position: p ? { lat: p.lat, lng: p.lng, heading: p.heading, speed: p.speed, at: p.createdAt, ageSec } : null,
+          /** точка свежая (до 10 минут): курьер на связи */
+          live: !!p && now - p.createdAt.getTime() <= POSITION_FRESH_MS,
+          orders: c.courierOrders.map((o) => ({
+            id: o.id,
+            number: o.number,
+            partner: o.partner?.name ?? 'Гость',
+            address: o.deliveryAddress,
+            point: point(o.deliveryLat, o.deliveryLng),
+            arrivedAt: o.arrivedAt,
+            shippedAt: o.shippedAt,
+          })),
+        };
+      }),
+    );
+    return { bakery: await this.bakery(), couriers: list };
+  }
+
   async setShift(user: AuthUser, on: boolean) {
     await this.prisma.user.update({ where: { id: user.id }, data: { onShiftSince: on ? new Date() : null } });
     return { onShift: on };
@@ -118,6 +167,8 @@ export class DeliveryService {
       itemsCount: o.items.length,
       unitsCount: o.items.reduce((s, it) => s + Number(it.qty), 0),
       total: Number(o.total),
+      /** Сколько наличных взять при вручении (null — оплачено или не наличными) */
+      cashDue: o.paymentMethod === 'CASH' && !o.paidAt ? Number(o.total) : null,
       deliveryDate: o.deliveryDate.toISOString().slice(0, 10),
       arrivedAt: o.arrivedAt,
       distanceKm: i == null ? null : round(route.legKm.slice(0, i + 1).reduce((a, b) => a + b, 0)),

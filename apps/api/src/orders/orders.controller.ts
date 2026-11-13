@@ -4,7 +4,7 @@ import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Public, Roles } from '../common/decorators';
 import { SettingsService } from '../common/settings.service';
 import { photoUpload, publicUrl } from '../common/upload';
-import { ConfirmDto, CreateOrderDto, PaymentDto, StatusDto, UpdateItemsDto } from './order-dto';
+import { ConfirmDto, CreateOrderDto, PaymentDto, StatusDto, UpdateItemsDto, RejectPaymentDto } from './order-dto';
 import { earliestDeliveryDate } from './order-rules';
 import { OrdersService } from './orders.service';
 
@@ -109,6 +109,13 @@ export class OrdersController {
   @Post(':id/status')
   changeStatus(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: StatusDto) {
     return this.orders.changeStatus(user, id, dto);
+  }
+
+  /** Оплата по чеку не найдена: заказ снова ждёт оплаты, покупатель видит причину. */
+  @Post(':id/payment/reject')
+  @Roles('ADMIN', 'MANAGER', 'ACCOUNTANT', 'CASHIER')
+  rejectPayment(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: RejectPaymentDto) {
+    return this.orders.rejectPayment(user, id, dto.reason);
   }
 
   /** Деньги получены (наличные при доставке/выдаче, запоздалый перевод). */

@@ -111,6 +111,12 @@ export class StatusDto {
   cashReceived?: boolean;
 }
 
+export class RejectPaymentDto {
+  @IsString()
+  @MaxLength(300)
+  reason: string;
+}
+
 export class PaymentDto {
   /** Способ оплаты: пока свободный текст, способ ещё выбирается */
   @IsOptional()

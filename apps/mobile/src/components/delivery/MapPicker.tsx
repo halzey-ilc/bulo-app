@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Keyboard, Modal, ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardSpacer } from '../../lib/keyboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Address, Geo, GeoHit } from '../../api';
 import { currentPoint } from '../../lib/courierLocation';
@@ -457,6 +458,7 @@ function MapStep({
         </Touchable>
         <Field placeholder="Подъезд, этаж, ориентир" value={entrance} onChangeText={setEntrance} maxLength={200} />
         <Button title={confirmText} icon="check" loading={saving} disabled={!spot.title || (resolving && !spot.title)} onPress={onConfirm} />
+        <KeyboardSpacer />
       </View>
     </>
   );

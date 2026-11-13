@@ -391,8 +391,15 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       include: orderInclude,
     });
     if (!order) throw new NotFoundException('Заказ не найден');
+    // кассиру и менеджеру — карта гостя: сколько штампов и что в подарок
+    let guestLoyalty: ReturnType<typeof loyaltyCard> | null = null;
+    if (order.channel === 'CAFE' && isStaff(user)) {
+      const s = await this.settings.get();
+      if (s.promoEnabled) guestLoyalty = loyaltyCard(await this.coffeeCount(order.createdById), s.promoEvery);
+    }
     return {
       ...serializeOrder(order),
+      guestLoyalty,
       actions: allowedTransitions(order.status, user.role, order.channel),
       canConfirm: order.status === 'NEW' && !order.confirmedAt && canConfirm(user.role, order.channel),
       canMarkPaid:
@@ -447,27 +454,29 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!order) throw new NotFoundException('Заказ не найден');
     if (order.paidAt) throw new BadRequestException('Оплата уже подтверждена');
     if (order.status === 'REJECTED' || order.status === 'CANCELLED') throw new BadRequestException('Заказ отменён');
-    const repeat = !!order.paymentClaimedAt && Date.now() - order.paymentClaimedAt.getTime() < 10 * 60_000 && !receiptUrl;
+    if (order.paymentMethod === 'CASH') throw new BadRequestException('Этот заказ оплачивается наличными при получении');
+    // строго: без чека или скриншота перевода сотрудник не может сверить оплату
+    if (!receiptUrl) throw new BadRequestException('Приложите чек или скриншот перевода из приложения банка');
     const updated = await this.prisma.order.update({
       where: { id },
       data: {
         paymentClaimedAt: new Date(),
-        receiptUrl: receiptUrl ?? order.receiptUrl,
+        receiptUrl,
+        paymentIssue: null,
         history: {
           create: {
             from: order.status,
             to: order.status,
             userId: user.id,
-            comment: receiptUrl ? 'Покупатель оплатил и приложил чек' : 'Покупатель сообщил об оплате',
+            comment: order.paymentClaimedAt ? 'Покупатель заменил чек' : 'Покупатель оплатил и приложил чек',
           },
         },
       },
       include: orderInclude,
     });
-    // повторное «я оплатил» без чека в течение 10 минут сотрудникам не дублируем
-    if (!repeat) await this.notifications.toRoles(order.channel === 'CAFE' ? ['ADMIN', 'MANAGER', 'CASHIER'] : ['ADMIN', 'MANAGER', 'ACCOUNTANT'], {
+    await this.notifications.toRoles(order.channel === 'CAFE' ? ['ADMIN', 'MANAGER', 'CASHIER'] : ['ADMIN', 'MANAGER', 'ACCOUNTANT'], {
       title: `Оплата по №${order.number} — проверьте`,
-      body: `${buyerName(order)} оплатил ${Number(order.total)} сом${receiptUrl ? ', чек приложен' : ''}. Подтвердите заказ`,
+      body: `${buyerName(order)} оплатил ${Number(order.total)} сом, чек приложен. Сверьте поступление и подтвердите заказ`,
       orderId: id,
     });
     return serializeOrder(updated);
@@ -499,6 +508,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         confirmedAt: now,
         confirmedById: user.id,
         paymentMethod: method,
+        paymentIssue: null,
         ...(paidNow ? { paidAt: now, paidById: user.id } : {}),
       },
     });
@@ -623,7 +633,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     // атомарно: повторное нажатие не создаст вторую отметку
     const claimed = await this.prisma.order.updateMany({
       where: { id, paidAt: null },
-      data: { paidAt: new Date(), paidById: user.id, paymentMethod: method ?? order.paymentMethod ?? 'CASH' },
+      data: { paidAt: new Date(), paidById: user.id, paymentMethod: method ?? order.paymentMethod ?? 'CASH', paymentIssue: null },
     });
     if (claimed.count !== 1) throw new BadRequestException('Оплата уже отмечена');
     await this.prisma.orderStatusHistory.create({
@@ -637,6 +647,35 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       orderId: id,
     });
     return serializeOrder(updated);
+  }
+
+  /**
+   * Сотрудник не нашёл деньги по чеку: заказ снова ждёт оплаты, покупатель видит причину
+   * и может приложить другой чек. Подтверждённые и оплаченные заказы так не откатываются.
+   */
+  async rejectPayment(user: AuthUser, id: string, reason: string) {
+    const order = await this.prisma.order.findUnique({ where: { id } });
+    if (!order) throw new NotFoundException('Заказ не найден');
+    if (!canConfirm(user.role, order.channel)) throw new ForbiddenException('Проверять оплату может админ, менеджер или бухгалтер');
+    if (order.paidAt) throw new BadRequestException('Оплата уже отмечена');
+    if (!order.paymentClaimedAt) throw new BadRequestException('Покупатель ещё не сообщал об оплате');
+    const text = reason.trim();
+    if (text.length < 3) throw new BadRequestException('Напишите, что не так с оплатой');
+    const claimed = await this.prisma.order.updateMany({
+      where: { id, paidAt: null, paymentClaimedAt: { not: null } },
+      data: { paymentClaimedAt: null, paymentIssue: text },
+    });
+    if (claimed.count !== 1) throw new BadRequestException('Оплату уже проверил другой сотрудник');
+    await this.prisma.orderStatusHistory.create({
+      data: { orderId: id, from: order.status, to: order.status, userId: user.id, comment: `Оплата не найдена: ${text}` },
+    });
+    await this.audit.log(user.id, 'order.payment_rejected', 'Order', id, { reason: text });
+    await this.notifications.toUsers([order.createdById], {
+      title: `Оплата по №${order.number} не найдена`,
+      body: `${text}. Проверьте перевод и приложите чек ещё раз`,
+      orderId: id,
+    });
+    return serializeOrder(await this.prisma.order.findUniqueOrThrow({ where: { id }, include: orderInclude }));
   }
 
   /**

@@ -113,6 +113,21 @@ export interface PartnerDetail extends AdminPartner {
   counterparty: Counterparty | null;
 }
 
+export interface CourierLive {
+  id: string;
+  name: string;
+  phone: string | null;
+  onShift: boolean;
+  live: boolean;
+  position: { lat: number; lng: number; heading: number | null; speed: number | null; at: string; ageSec: number | null } | null;
+  orders: { id: string; number: number; partner: string; address: string; point: { lat: number; lng: number } | null; arrivedAt: string | null; shippedAt: string | null }[];
+}
+
+export interface CouriersOverview {
+  bakery: { lat: number; lng: number };
+  couriers: CourierLive[];
+}
+
 export interface AdminCategory {
   id: string;
   name: string;
@@ -371,6 +386,9 @@ export const Admin = {
 
   products: () => api.get<AdminProduct[]>('/admin/catalog/products'),
   categories: () => api.get<AdminCategory[]>('/admin/catalog/categories'),
+  couriers: () => api.get<CouriersOverview>('/courier/overview'),
+  updateCategory: (id: string, dto: Partial<Pick<AdminCategory, 'name' | 'visible' | 'promoCoffee' | 'sortOrder'>>) =>
+    api.patch<AdminCategory>(`/admin/catalog/categories/${id}`, dto),
   priceTypes: () => api.get<PriceType[]>('/admin/catalog/price-types'),
   updateProduct: (id: string, dto: Partial<Pick<AdminProduct, 'name' | 'description' | 'composition' | 'weight' | 'shelfLife' | 'unit' | 'multiplicity' | 'visible' | 'isNew' | 'categoryId'>>) =>
     api.patch<AdminProduct>(`/admin/catalog/products/${id}`, dto),

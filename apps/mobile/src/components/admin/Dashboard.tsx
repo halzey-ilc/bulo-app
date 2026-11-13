@@ -279,6 +279,7 @@ export function OfficeDashboard() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.lg }} contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm }}>
               {isAdmin && <Quick icon="users" label={'Сотрудник\nили клиент'} tone={colors.cambodia} fg={colors.lime} onPress={() => router.navigate({ pathname: '/people', params: { seg: 'staff', create: '1' } })} />}
               <Quick icon="handshake" label={'Добавить\nпартнёра'} tone={colors.iceCube} fg={colors.blueberry} onPress={() => router.navigate({ pathname: '/people', params: { seg: 'partners', create: '1' } })} />
+              <Quick icon="truck" label={'Курьеры\nна карте'} tone={colors.iceCube} fg={colors.blueberry} onPress={() => router.push('/admin/couriers')} />
               <Quick icon="doc" label={'Сводная\nнакладная'} tone={colors.softYellow} fg="#8A5A00" onPress={() => router.push('/admin/production')} />
               <Quick icon="tag" label={'Каталог\nи цены'} tone={colors.primarySoft} fg={colors.mango} onPress={() => router.push('/admin/catalog')} />
               <Quick icon="image" label={'Истории\nна главной'} tone={colors.coffeeSoft} fg={colors.coffee} onPress={() => router.push('/admin/stories')} />

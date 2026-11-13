@@ -89,6 +89,23 @@ export default function OrderDetail() {
 
         {/* Оплата: QR с суммой, реквизиты, «Я оплатил» */}
         {buyer && <PaymentPanel order={order} onChanged={() => refresh()} />}
+        {/* Кассиру: подарок по акции и карта гостя — чтобы не взять лишнего и ответить гостю */}
+        {!buyer && cafe && (order.freeCoffees > 0 || order.guestLoyalty) && (
+          <Card style={{ backgroundColor: colors.softYellow, gap: 4 }}>
+            <T v="h3" color={colors.coffee}>
+              {order.freeCoffees > 0
+                ? `🎁 Подарок по акции: ${order.freeCoffees} кофе`
+                : `☕ Карта гостя: ${order.guestLoyalty!.stamps} из ${order.guestLoyalty!.every}`}
+            </T>
+            <T v="small" color={colors.textMuted}>
+              {order.freeCoffees > 0
+                ? `Уже вычтено из суммы (−${money(order.discount)}). К оплате ${money(order.total)}. Ничего больше списывать не нужно.`
+                : order.guestLoyalty!.nextIsFree
+                  ? 'Следующий кофе у гостя — бесплатно (вычтется сам при брони).'
+                  : `До подарка гостю осталось ${order.guestLoyalty!.untilFree - 1} кофе. Штампы за эту бронь появятся после подтверждения.`}
+            </T>
+          </Card>
+        )}
         {!buyer && (
           <StaffPaymentPanel
             order={order}
@@ -96,6 +113,7 @@ export default function OrderDetail() {
             canMarkPaid={!!order.canMarkPaid}
             onConfirm={() => runConfirm(order, onDone)}
             onMarkPaid={() => runMarkPaid(order, onDone)}
+            onChanged={onDone}
           />
         )}
 

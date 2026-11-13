@@ -3,6 +3,8 @@ import { Animated, StyleSheet, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { errorMessage, Orders } from '../../api';
 import { colors, fonts, shadows, space } from '../../theme';
+import { money } from '../../lib/format';
+import { confirmDialog } from '../../store/ui';
 import { Sheet } from '../admin/kit';
 import { Icon } from '../Icon';
 import { Button, Field, hapticSuccess, T } from '../ui';
@@ -14,7 +16,7 @@ export function HandoverSheet({
   onClose,
   onDelivered,
 }: {
-  order: { orderId: string; number: number; partner: { name: string; contactName: string | null } } | null;
+  order: { orderId: string; number: number; partner: { name: string; contactName: string | null }; cashDue?: number | null } | null;
   onClose: () => void;
   onDelivered: (orderId: string) => void;
 }) {
@@ -37,12 +39,16 @@ export function HandoverSheet({
     }
   }, [order, success]);
 
-  const submit = async () => {
+  const submit = async (cashReceived?: boolean) => {
     if (!o || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await Orders.setStatus(o.orderId, 'DELIVERED', receivedBy.trim() ? { receivedBy: receivedBy.trim() } : {});
+      await Orders.setStatus(o.orderId, 'DELIVERED', {
+        ...(receivedBy.trim() ? { receivedBy: receivedBy.trim() } : {}),
+        ...(cashReceived ? { cashReceived: true } : {}),
+        ...(o.cashDue && !cashReceived ? { comment: 'Вручён без оплаты наличными' } : {}),
+      });
       hapticSuccess();
       setDone(true);
       Animated.spring(success, { toValue: 1, useNativeDriver: true, speed: 10, bounciness: 12 }).start();
@@ -88,7 +94,36 @@ export function HandoverSheet({
               {error}
             </T>
           )}
-          <Button title="Заказ вручён" icon="check" onPress={submit} loading={busy} />
+          {o?.cashDue ? (
+            <>
+              <View style={styles.cash}>
+                <Icon name="cash" size={22} color={colors.coffee} />
+                <View style={{ flex: 1 }}>
+                  <T v="caption" color={colors.textMuted}>
+                    ВОЗЬМИТЕ НАЛИЧНЫМИ
+                  </T>
+                  <T v="h2">{money(o.cashDue)}</T>
+                </View>
+              </View>
+              <Button title="Деньги получил — вручить" icon="check" onPress={() => submit(true)} loading={busy} />
+              <Button
+                title="Вручить без оплаты"
+                kind="ghost"
+                small
+                disabled={busy}
+                onPress={() =>
+                  confirmDialog({
+                    title: 'Вручить без оплаты?',
+                    message: 'Бухгалтер увидит, что деньги за заказ не получены.',
+                    confirmText: 'Вручить',
+                    onConfirm: () => submit(false),
+                  })
+                }
+              />
+            </>
+          ) : (
+            <Button title="Заказ вручён" icon="check" onPress={() => submit()} loading={busy} />
+          )}
         </View>
       )}
     </Sheet>
@@ -96,6 +131,7 @@ export function HandoverSheet({
 }
 
 const styles = StyleSheet.create({
+  cash: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: 16, backgroundColor: colors.softYellow },
   done: { alignItems: 'center', gap: space.sm, paddingVertical: space.xxl },
   doneCircle: {
     width: 104,

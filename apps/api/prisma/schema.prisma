@@ -278,6 +278,8 @@ model Order {
   /// Покупатель сообщил, что оплатил (QR или перевод), и, может быть, приложил чек
   paymentClaimedAt DateTime?
   receiptUrl      String?
+  /// Сотрудник не нашёл оплату — причина для покупателя (пусто, когда вопросов нет)
+  paymentIssue    String?
   createdById     String
   createdBy       User        @relation("OrderCreatedBy", fields: [createdById], references: [id])
   status          OrderStatus @default(NEW)

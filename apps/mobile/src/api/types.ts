@@ -200,6 +200,8 @@ export interface Order {
   confirmedAt: string | null;
   paymentClaimedAt: string | null;
   receiptUrl: string | null;
+  /** Сотрудник не нашёл оплату — причина */
+  paymentIssue?: string | null;
   items: OrderItem[];
   createdBy: { id: string; name: string | null; role: Role; phone?: string | null } | null;
   courier: { id: string; name: string | null; phone: string | null } | null;
@@ -208,6 +210,8 @@ export interface Order {
   actions?: OrderStatus[];
   canConfirm?: boolean;
   canMarkPaid?: boolean;
+  /** Сотрудникам в брони кофейни: карта гостя */
+  guestLoyalty?: { every: number; total: number; stamps: number; untilFree: number; nextIsFree: boolean } | null;
 }
 
 export interface OrderRules {
@@ -295,6 +299,8 @@ export interface CourierStop {
   itemsCount: number;
   unitsCount: number;
   total: number;
+  /** Взять наличными при вручении; null — уже оплачено или не наличными */
+  cashDue?: number | null;
   deliveryDate: string;
   arrivedAt: string | null;
   distanceKm: number | null;

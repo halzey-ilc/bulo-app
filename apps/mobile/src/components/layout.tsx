@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { Platform, RefreshControl, ScrollView, ScrollViewProps, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useKeyboardScroll } from '../lib/keyboard';
 import { colors, space } from '../theme';
 import { Icon } from './Icon';
 import { T, Touchable } from './ui';
@@ -73,8 +74,13 @@ export function Screen({
   topInset?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const ref = useRef<ScrollView>(null);
+  // поле в фокусе не прячется под клавиатурой: место снизу + докрутка (Android), системный отступ (iOS)
+  const kb = useKeyboardScroll(ref);
+  const userOnScroll = rest.onScroll;
   const scroll = (
     <ScrollView
+      ref={ref}
       style={{ flex: 1, backgroundColor: colors.bg }}
       contentContainerStyle={[
         {
@@ -84,13 +90,20 @@ export function Screen({
           gap: space.lg,
         },
         contentStyle,
+        kb.pad ? { paddingBottom: kb.pad + space.xl } : null,
       ]}
       keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+      scrollEventThrottle={16}
       showsVerticalScrollIndicator={false}
       refreshControl={
         onRefresh ? <BrandRefresh refreshing={!!refreshing} onRefresh={onRefresh} offset={topInset ? insets.top : undefined} /> : undefined
       }
       {...rest}
+      onScroll={(e) => {
+        kb.onScrollY(e.nativeEvent.contentOffset.y);
+        userOnScroll?.(e);
+      }}
     >
       {children}
     </ScrollView>

@@ -97,10 +97,22 @@ export class OneCAdminController {
     return this.onec.status();
   }
 
-  /** Отправить очередь в 1С и забрать остатки прямо сейчас (если заданы адрес и логин 1С). */
+  /** Проверить связь, забрать каталог и отправить очередь в 1С прямо сейчас (если заданы адрес и логин 1С). */
   @Post('sync')
   sync() {
     return this.push.syncNow();
+  }
+
+  /** Проверка связи с 1С: адрес, логин, пароль и код приложения. */
+  @Get('check')
+  check() {
+    return this.push.check();
+  }
+
+  /** Забрать каталог партнёров (группы, товары, оптовые цены) из 1С прямо сейчас. */
+  @Post('catalog')
+  catalog() {
+    return this.push.syncCatalog();
   }
 
   @Get('documents')

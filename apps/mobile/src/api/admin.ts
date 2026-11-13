@@ -273,6 +273,8 @@ export interface OneCStatus {
   lastOut: SyncLog | null;
   apiKeyConfigured?: boolean;
   pushConfigured?: boolean;
+  infosystemConfigured?: boolean;
+  cafeToOneC?: boolean;
   stockItems?: number;
 }
 
@@ -403,7 +405,14 @@ export const Admin = {
   /** Подтвердить заказ после оплаты (дальше цех и 1С). paid — для наличных, если деньги уже на руках. */
   confirmOrder: (id: string, dto: { paymentMethod?: 'QR' | 'BANK' | 'CASH'; paid?: boolean; comment?: string } = {}) =>
     api.post<OfficeOrder>(`/orders/${id}/confirm`, dto),
-  onecSync: () => api.post<{ configured: boolean; message?: string; docs?: { sent: number; failed: number } }>('/admin/onec/sync'),
+  onecSync: () =>
+    api.post<{
+      configured: boolean;
+      message?: string;
+      check?: { ok: boolean; message: string };
+      catalog?: { goods: number; created: number; hidden: number; withoutOneCCode: string[] } | string | null;
+      docs?: { sent: number; failed: number; waiting: number; error?: string };
+    }>('/admin/onec/sync'),
   invoices: (date: string) => api.get<Invoice[]>(`/invoices${qs({ date })}`),
 
   onecStatus: () => api.get<OneCStatus>('/admin/onec/status'),

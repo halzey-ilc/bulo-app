@@ -268,6 +268,10 @@ export class OneCService {
       apiKeyConfigured: !!process.env.ONEC_API_KEY,
       /** Мы сами отправляем документы и забираем остатки (заданы адрес и логин 1С) */
       pushConfigured: !!(process.env.ONEC_URL && process.env.ONEC_LOGIN),
+      /** Код приложения в 1С: без него Ярос не примет заказы */
+      infosystemConfigured: !!process.env.ONEC_INFOSYSTEM?.trim(),
+      /** Брони кофейни тоже уходят в 1С (иначе только оптовые заказы) */
+      cafeToOneC: process.env.ONEC_SEND_CAFE === 'true',
       stockItems: await this.prisma.stock.count(),
     };
   }

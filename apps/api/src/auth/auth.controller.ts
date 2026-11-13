@@ -3,6 +3,7 @@ import { AuthUser, publicUser } from '../common/auth-user';
 import { CurrentUser, Public, Roles } from '../common/decorators';
 import { PrismaService } from '../common/prisma.service';
 import { RoutingService } from '../delivery/routing.service';
+import { Throttle } from '../common/throttle';
 import { AuthService } from './auth.service';
 import {
   AddressDto,
@@ -48,10 +49,27 @@ export class AuthController {
     return this.auth.loginWithOtp(dto.phone, dto.code, dto.name);
   }
 
+  /** Подбор пароля: не больше 8 неудачных попыток на логин и 30 с одного адреса за 15 минут. */
+  private loginFailsByLogin = new Throttle(8, 15 * 60_000, 'Слишком много неудачных попыток. Попробуйте через 15 минут');
+  private loginFailsByIp = new Throttle(30, 15 * 60_000, 'Слишком много неудачных попыток. Попробуйте через 15 минут');
+
   @Public()
   @Post('login')
-  login(@Body() dto: PasswordLoginDto) {
-    return this.auth.loginWithPassword(dto.login, dto.password);
+  async login(@Body() dto: PasswordLoginDto, @Ip() ip: string) {
+    const key = dto.login.trim().toLowerCase();
+    this.loginFailsByLogin.check(key);
+    this.loginFailsByIp.check(ip);
+    try {
+      const r = await this.auth.loginWithPassword(dto.login, dto.password);
+      this.loginFailsByLogin.reset(key);
+      return r;
+    } catch (e) {
+      if ((e as { status?: number }).status === 401) {
+        this.loginFailsByLogin.hit(key);
+        this.loginFailsByIp.hit(ip);
+      }
+      throw e;
+    }
   }
 
   @Public()

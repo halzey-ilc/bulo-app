@@ -55,19 +55,39 @@ function messageFrom(body: any, status: number): string {
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
+const REQUEST_TIMEOUT = 20_000;
+
 export async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
+  // без таймаута запрос при плохой связи «висит» минуту и больше — экран кажется зависшим
+  const attempt = async () => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT);
+    try {
+      return await fetch(API_URL + path, {
+        method,
+        headers,
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
   let res: Response;
   try {
-    res = await fetch(API_URL + path, {
-      method,
-      headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
+    res = await attempt();
   } catch {
-    throw new ApiError(messageFrom(null, 0), 0);
+    // чтение можно безопасно повторить один раз (связь моргнула); изменения — нет, чтобы не задвоить
+    if (method !== 'GET') throw new ApiError(messageFrom(null, 0), 0);
+    try {
+      await new Promise((r) => setTimeout(r, 800));
+      res = await attempt();
+    } catch {
+      throw new ApiError(messageFrom(null, 0), 0);
+    }
   }
   const text = await res.text();
   let data: any = null;

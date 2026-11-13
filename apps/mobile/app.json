@@ -3,7 +3,7 @@
     "name": "BULO",
     "slug": "bulo",
     "scheme": "bulo",
-    "version": "1.3.2",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -37,7 +37,7 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 6
+      "versionCode": 7
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -71,7 +71,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "BULO показывает курьеру маршрут и передаёт получателю, где сейчас заказ."
+          "locationWhenInUsePermission": "BULO показывает курьеру маршрут и передаёт получателю, где сейчас заказ.",
+          "locationAlwaysAndWhenInUsePermission": "Пока курьер на линии, BULO передаёт получателям, где их заказ, даже при заблокированном экране.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "isIosBackgroundLocationEnabled": true
         }
       ],
       [

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform, View } from 'react-native';
 import { router, Stack, usePathname } from 'expo-router';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
+// фоновая задача геопозиции курьера должна быть объявлена при старте приложения
+import '../src/lib/courierBackground';
 import { installCrashHandler, setCrashScreen } from '../src/lib/crash';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';

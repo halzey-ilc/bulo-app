@@ -192,6 +192,23 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     return { enabled: s.promoEnabled, ...loyaltyCard(total, s.promoEvery) };
   }
 
+  /**
+   * Повторное нажатие «Оформить» или повтор запроса при плохой связи не должен создать второй заказ:
+   * такой же заказ того же покупателя за последние 30 секунд возвращаем вместо нового.
+   */
+  private async recentTwin(userId: string, total: number, lines: { productId: string; qty: number }[]) {
+    const recent = await this.prisma.order.findMany({
+      where: { createdById: userId, status: 'NEW', createdAt: { gte: new Date(Date.now() - 30_000) } },
+      include: orderInclude,
+      orderBy: { createdAt: 'desc' },
+      take: 5,
+    });
+    const key = (l: { productId: string; qty: unknown }[]) =>
+      l.map((i) => `${i.productId}:${Number(i.qty)}`).sort().join('|');
+    const want = key(lines);
+    return recent.find((o) => Number(o.total) === total && key(o.items) === want) ?? null;
+  }
+
   async create(user: AuthUser, dto: CreateOrderDto) {
     if (!canOrder(user)) throw new ForbiddenException('Оформление заказов для вашей учётной записи не открыто');
     // гость кофейни: без партнёра, бронь в филиале
@@ -216,6 +233,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (total < minSum) {
       throw new BadRequestException(`Минимальная сумма заказа — ${minSum} сом, у вас ${total} сом`);
     }
+    const twin = await this.recentTwin(user.id, total, lines);
+    if (twin) return serializeOrder(twin);
 
     const order = await this.prisma.order.create({
       data: {
@@ -269,6 +288,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     }
     const total = round2(gross - discount);
     const day = localNow(pickupAt).date;
+    const twin = await this.recentTwin(user.id, total, lines);
+    if (twin) return serializeOrder(twin);
 
     const order = await this.prisma.order.create({
       data: {
@@ -426,6 +447,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!order) throw new NotFoundException('Заказ не найден');
     if (order.paidAt) throw new BadRequestException('Оплата уже подтверждена');
     if (order.status === 'REJECTED' || order.status === 'CANCELLED') throw new BadRequestException('Заказ отменён');
+    const repeat = !!order.paymentClaimedAt && Date.now() - order.paymentClaimedAt.getTime() < 10 * 60_000 && !receiptUrl;
     const updated = await this.prisma.order.update({
       where: { id },
       data: {
@@ -442,7 +464,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       },
       include: orderInclude,
     });
-    await this.notifications.toRoles(order.channel === 'CAFE' ? ['ADMIN', 'MANAGER', 'CASHIER'] : ['ADMIN', 'MANAGER', 'ACCOUNTANT'], {
+    // повторное «я оплатил» без чека в течение 10 минут сотрудникам не дублируем
+    if (!repeat) await this.notifications.toRoles(order.channel === 'CAFE' ? ['ADMIN', 'MANAGER', 'CASHIER'] : ['ADMIN', 'MANAGER', 'ACCOUNTANT'], {
       title: `Оплата по №${order.number} — проверьте`,
       body: `${buyerName(order)} оплатил ${Number(order.total)} сом${receiptUrl ? ', чек приложен' : ''}. Подтвердите заказ`,
       orderId: id,

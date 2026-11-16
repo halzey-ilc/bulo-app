@@ -74,7 +74,7 @@ export function Screen({
   topInset?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const ref = useRef<ScrollView>(null);
+  const ref = useRef<React.ComponentRef<typeof ScrollView>>(null);
   // поле в фокусе не прячется под клавиатурой: место снизу + докрутка (Android), системный отступ (iOS)
   const kb = useKeyboardScroll(ref);
   const userOnScroll = rest.onScroll;

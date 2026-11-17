@@ -156,7 +156,8 @@ export const ProductCard = memo(function ProductCard({
   const inCart = useInCart(product.id);
   const step = product.multiplicity || 1;
   const soldOut = product.stock === 0;
-  const few = product.stock != null && product.stock > 0 && product.stock <= 5;
+  // партнёрам остаток видно всегда (выпуск цеха), гостям кофейни — когда осталось мало
+  const few = product.stock != null && product.stock > 0 && (product.stock <= 5 || !!product.stockDate);
   const sub = [product.weight, product.multiplicity > 1 ? `по ${product.multiplicity} ${product.unit}` : null].filter(Boolean).join(' · ');
   return (
     <Touchable

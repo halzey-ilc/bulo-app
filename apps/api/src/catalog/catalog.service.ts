@@ -2,7 +2,11 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuthUser, canSeePrices, isStaff } from '../common/auth-user';
 import { PrismaService } from '../common/prisma.service';
+import { isIsoDate } from '../common/dates';
+import { PartnerStockService } from '../common/partner-stock';
+import { SettingsService } from '../common/settings.service';
 import { StockService } from '../common/stock.service';
+import { earliestDeliveryDate } from '../orders/order-rules';
 
 const productInclude = { category: true, prices: true } satisfies Prisma.ProductInclude;
 type ProductWithPrices = Prisma.ProductGetPayload<{ include: typeof productInclude }>;
@@ -18,6 +22,8 @@ export interface CatalogView {
   branchId: string | null;
   warehouseId: string | null;
   showPrices: boolean;
+  /** партнёрский каталог: остаток на эту дату доставки */
+  date?: string;
 }
 
 @Injectable()
@@ -25,6 +31,8 @@ export class CatalogService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly stock: StockService,
+    private readonly partnerStock: PartnerStockService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** Тип цен партнёра: индивидуальный у контрагента или тип по умолчанию. */
@@ -73,9 +81,9 @@ export class CatalogService {
 
   async products(
     user: AuthUser | undefined,
-    q: { categoryId?: string; search?: string; isNew?: boolean; branchId?: string },
+    q: { categoryId?: string; search?: string; isNew?: boolean; branchId?: string; date?: string },
   ) {
-    const view = await this.view(user, q.branchId);
+    const view = await this.dated(await this.view(user, q.branchId), q.date);
     const items = await this.prisma.product.findMany({
       where: {
         visible: true,
@@ -92,18 +100,30 @@ export class CatalogService {
     return this.withPrices(items, view);
   }
 
-  async product(user: AuthUser | undefined, id: string, branchId?: string) {
+  /** Партнёрский каталог показывает остаток на дату доставки (по умолчанию — ближайшую, завтра). */
+  private async dated(view: CatalogView, date?: string): Promise<CatalogView> {
+    if (view.mode !== 'partner') return view;
+    return { ...view, date: date && isIsoDate(date) ? date : earliestDeliveryDate((await this.settings.get()).cutoffTime) };
+  }
+
+  async product(user: AuthUser | undefined, id: string, branchId?: string, date?: string) {
     const p = await this.prisma.product.findFirst({
       where: { id, visible: true },
       include: productInclude,
     });
     if (!p) throw new NotFoundException('Товар не найден');
-    return (await this.withPrices([p], await this.view(user, branchId)))[0];
+    return (await this.withPrices([p], await this.dated(await this.view(user, branchId), date)))[0];
   }
 
   /** Подставляет цену по типу цен и свободный остаток; анонимам в оптовом каталоге — price: null. */
   private async withPrices(items: ProductWithPrices[], view: CatalogView) {
-    const stock = view.mode === 'cafe' ? await this.stock.available(items.map((p) => p.id), view.warehouseId) : new Map<string, number>();
+    const ids = items.map((p) => p.id);
+    let stock = new Map<string, number>();
+    if (view.mode === 'cafe') stock = await this.stock.available(ids, view.warehouseId);
+    else if (view.date) {
+      // партнёры: выпуск цеха на дату минус резервы; нет выпуска — «нет в наличии»
+      for (const [id, s] of await this.partnerStock.forDate(view.date, ids)) stock.set(id, s.left);
+    }
     return items.map(({ prices, ...p }) => {
       const price = view.showPrices ? prices.find((x) => x.priceTypeId === view.priceTypeId)?.price ?? null : null;
       return {
@@ -112,8 +132,10 @@ export class CatalogService {
         price: price == null ? null : Number(price),
         pricesHidden: !view.showPrices,
         promo: p.category.promoCoffee,
-        /** Свободный остаток из 1С; null — не отслеживается */
+        /** Свободный остаток (кофейня — из 1С, партнёры — выпуск цеха минус резервы); null — не отслеживается */
         stock: stock.has(p.id) ? stock.get(p.id)! : null,
+        /** на какую дату доставки посчитан остаток партнёра */
+        stockDate: view.date ?? null,
         branchId: view.branchId,
       };
     });

@@ -107,21 +107,26 @@ export function paymentAllowed(method: string, channel: OrderChannel): method is
  * Проверяет дату доставки: не раньше завтрашнего дня, а на завтра — только до времени отсечки.
  * Возвращает текст ошибки или null.
  */
-export function checkDeliveryDate(deliveryDate: string, cutoffTime: string, now = new Date()): string | null {
+/**
+ * Дата доставки партнёру: минимум завтра, не дальше 60 дней.
+ * Отсечка (по умолчанию 20:00) дату не закрывает: заказ после неё принимается, но ждёт менеджера (isLateOrder).
+ */
+export function checkDeliveryDate(deliveryDate: string, _cutoffTime: string, now = new Date()): string | null {
   const local = localNow(now);
   const tomorrow = addDays(local.date, 1);
   if (deliveryDate < tomorrow) return 'Заказ принимается минимум на завтра';
-  if (deliveryDate === tomorrow && local.time >= cutoffTime) {
-    return `Приём заказов на завтра закрыт в ${cutoffTime}. Выберите дату позже`;
-  }
   if (deliveryDate > addDays(local.date, 60)) return 'Дата доставки слишком далеко — не больше 60 дней';
   return null;
 }
 
-/** Первая доступная дата доставки с учётом отсечки. */
-export function earliestDeliveryDate(cutoffTime: string, now = new Date()): string {
-  const local = localNow(now);
-  return addDays(local.date, local.time >= cutoffTime ? 2 : 1);
+/** Заказ оформлен после отсечки: товар не резервируется, пока его не примет менеджер. */
+export function isLateOrder(cutoffTime: string, now = new Date()): boolean {
+  return localNow(now).time >= cutoffTime;
+}
+
+/** Ближайшая дата доставки — всегда завтра (после отсечки заказ просто ждёт менеджера). */
+export function earliestDeliveryDate(_cutoffTime: string, now = new Date()): string {
+  return addDays(localNow(now).date, 1);
 }
 
 /** Количество должно быть положительным и кратным (с допуском на дробные единицы). */

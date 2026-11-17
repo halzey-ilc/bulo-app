@@ -168,6 +168,8 @@ export interface AdminProduct {
 
 export interface Settings {
   cutoffTime: string;
+  /** неоплаченный резерв партнёра на завтра снимается в это время */
+  paymentDeadline?: string;
   minOrderSum: number;
   companyName: string;
   phone: string | null;
@@ -293,7 +295,7 @@ export interface OneCStatus {
   stockItems?: number;
 }
 
-export type OneCDocType = 'CUSTOMER_ORDER' | 'PRODUCTION' | 'SALE' | 'CANCEL';
+export type OneCDocType = 'CUSTOMER_ORDER' | 'PRODUCTION' | 'SALE' | 'CANCEL' | 'OUTPUT';
 export type OneCDocStatus = 'PENDING' | 'SENT' | 'ERROR';
 
 export interface OneCDoc {

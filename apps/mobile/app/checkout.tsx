@@ -374,7 +374,10 @@ function PartnerCheckout() {
                 <View style={styles.hint}>
                   <Icon name="calendar" size={18} color={colors.cambodia} />
                   <T v="small" style={{ flex: 1, fontFamily: fonts.semibold }}>
-                    {/^[0-9]/.test(dayLabel(date)) ? dateLong(date) : `${dayLabel(date)}, ${dateLong(date)}`}. Заказ на завтра принимаем до {rules.data?.cutoffTime}.
+                    {/^[0-9]/.test(dayLabel(date)) ? dateLong(date) : `${dayLabel(date)}, ${dateLong(date)}`}.{' '}
+                    {cutoff.open
+                      ? `Товар зарезервируется сразу. Оплатите до ${rules.data?.paymentDeadline ?? '21:00'}, иначе резерв снимется.`
+                      : `Сейчас после ${rules.data?.cutoffTime}: заказ примет менеджер, и только тогда товар зарезервируется.`}
                   </T>
                 </View>
               )}

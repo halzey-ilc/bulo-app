@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
-import { IsString } from 'class-validator';
+import { IsNumber, IsString, Min } from 'class-validator';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Roles } from '../common/decorators';
 import { sendFile } from '../common/send-file';
+import { OutputService } from './output.service';
 import { ProductionService } from './production.service';
 
 class CreateSheetDto {
@@ -11,11 +12,40 @@ class CreateSheetDto {
   date: string;
 }
 
+class SetOutputDto {
+  @IsString() date: string;
+  @IsString() productId: string;
+  @IsNumber() @Min(0) qty: number;
+}
+
 /** Сводные накладные для цеха. */
 @Controller('production')
 @Roles('ADMIN', 'MANAGER', 'WORKSHOP', 'ACCOUNTANT')
 export class ProductionController {
-  constructor(private readonly production: ProductionService) {}
+  constructor(
+    private readonly production: ProductionService,
+    private readonly output: OutputService,
+  ) {}
+
+  /** Выпуск на дату: по каждому товару — выпуск, резерв партнёров, остаток. */
+  @Get('output')
+  outputList(@Query('date') date: string) {
+    return this.output.list(date);
+  }
+
+  /** Цех вносит (или правит) выпуск товара на дату. Склад ведут также бухгалтер и админ. */
+  @Put('output')
+  @Roles('ADMIN', 'WORKSHOP', 'ACCOUNTANT')
+  setOutput(@CurrentUser() user: AuthUser, @Body() dto: SetOutputDto) {
+    return this.output.set(user, dto.date, dto.productId, dto.qty);
+  }
+
+  /** «Провести выпуск» — документ «Выпуск продукции» в 1С. */
+  @Post('output/post')
+  @Roles('ADMIN', 'WORKSHOP', 'ACCOUNTANT')
+  postOutput(@CurrentUser() user: AuthUser, @Body() dto: CreateSheetDto) {
+    return this.output.post(user, dto.date);
+  }
 
   @Get('summary')
   summary(@Query('date') date: string) {

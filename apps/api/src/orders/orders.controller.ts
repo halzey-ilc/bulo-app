@@ -4,8 +4,8 @@ import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Public, Roles } from '../common/decorators';
 import { SettingsService } from '../common/settings.service';
 import { photoUpload, publicUrl } from '../common/upload';
-import { ConfirmDto, CreateOrderDto, PaymentDto, StatusDto, UpdateItemsDto, RejectPaymentDto } from './order-dto';
-import { earliestDeliveryDate } from './order-rules';
+import { ConfirmDto, CreateOrderDto, PaymentDto, StatusDto, UpdateItemsDto, RejectPaymentDto, PaymentMethodDto } from './order-dto';
+import { earliestDeliveryDate, isLateOrder } from './order-rules';
 import { OrdersService } from './orders.service';
 
 @Controller('orders')
@@ -24,6 +24,9 @@ export class OrdersController {
       cutoffTime: s.cutoffTime,
       minOrderSum: Number(s.minOrderSum),
       earliestDeliveryDate: earliestDeliveryDate(s.cutoffTime),
+      /** сейчас после отсечки: новый заказ ждёт решения менеджера */
+      late: isLateOrder(s.cutoffTime),
+      paymentDeadline: s.paymentDeadline,
       promo: { enabled: s.promoEnabled, every: s.promoEvery },
       payment: { qr: !!s.qrPayload, bank: !!(s.bankAccount || s.bankName) },
     };
@@ -109,6 +112,20 @@ export class OrdersController {
   @Post(':id/status')
   changeStatus(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: StatusDto) {
     return this.orders.changeStatus(user, id, dto);
+  }
+
+  /** Покупатель выбирает другой способ оплаты (до оплаты). */
+  @Post(':id/payment-method')
+  @Roles('PARTNER', 'GUEST', 'CLIENT')
+  changePaymentMethod(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: PaymentMethodDto) {
+    return this.orders.changePaymentMethod(user, id, dto.paymentMethod);
+  }
+
+  /** Заказ после 20:00: менеджер принимает — товар резервируется (если его ещё не разобрали). */
+  @Post(':id/accept')
+  @Roles('ADMIN', 'MANAGER')
+  accept(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.orders.accept(user, id);
   }
 
   /** Оплата по чеку не найдена: заказ снова ждёт оплаты, покупатель видит причину. */

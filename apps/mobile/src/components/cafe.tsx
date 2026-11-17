@@ -311,8 +311,73 @@ export const paymentTitle = (m: string | null | undefined) => (m && m in METHODS
 
 /* ───────── Оплата заказа ───────── */
 
-/** Блок «Оплата» на экране заказа: QR с суммой, реквизиты, «Я оплатил» с чеком. */
+/**
+ * Оплата на экране заказа: сверху «Способ оплаты» (QR, расчётный счёт, наличные) — нажали,
+ * и ниже открываются нужные реквизиты или QR. Пока заказ не оплачен и чек не отправлен, способ можно сменить.
+ */
 export function PaymentPanel({ order, onChanged }: { order: Order; onChanged: (o: Order) => void }) {
+  const [switching, setSwitching] = useState<PaymentMethod | null>(null);
+  const closed = order.status === 'CANCELLED' || order.status === 'REJECTED';
+  if (closed) return null;
+  const cafe = order.channel === 'CAFE';
+  // заказ после 20:00: платить рано — сначала менеджер должен принять и зарезервировать товар
+  if (!cafe && order.late && !order.reservedAt && !order.paidAt) {
+    return (
+      <View style={[styles.payState, { backgroundColor: colors.iceCube }]}>
+        <Icon name="hourglass" size={22} color={colors.blueberry} />
+        <View style={{ flex: 1 }}>
+          <T v="bodyStrong" color={colors.blueberry}>
+            Ждём подтверждения менеджера
+          </T>
+          <T v="small" color={colors.blueberry}>
+            Заказ оформлен после отсечки. Когда менеджер примет и зарезервирует товар, здесь появится оплата — придёт уведомление
+          </T>
+        </View>
+      </View>
+    );
+  }
+  const canSwitch = !order.paidAt && !order.confirmedAt && !order.paymentClaimedAt;
+  const methods: PaymentMethod[] = cafe ? ['QR', 'CASH'] : ['QR', 'BANK', 'CASH'];
+  const current = (order.paymentMethod ?? 'CASH') as PaymentMethod;
+  const pick = async (m: PaymentMethod) => {
+    if (m === current || switching) return;
+    setSwitching(m);
+    try {
+      const o = await Orders.setPaymentMethod(order.id, m);
+      setCached(Q.order(order.id).key, o);
+      onChanged(o);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setSwitching(null);
+    }
+  };
+  return (
+    <View style={{ gap: space.md }}>
+      {canSwitch && (
+        <View style={{ gap: space.sm }}>
+          <T v="h3">Способ оплаты</T>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            {methods.map((m) => {
+              const active = m === current;
+              return (
+                <Touchable key={m} haptic onPress={() => void pick(m)} style={[styles.methodChip, active && styles.methodChipActive]} scaleTo={0.96}>
+                  <Icon name={METHODS[m].icon} size={20} color={active ? colors.white : colors.mango} strokeWidth={1.8} />
+                  <T v="caption" color={active ? colors.white : colors.text} style={{ fontFamily: fonts.extrabold, letterSpacing: 0 }} center>
+                    {switching === m ? '…' : METHODS[m].title}
+                  </T>
+                </Touchable>
+              );
+            })}
+          </View>
+        </View>
+      )}
+      <PaymentBody order={order} onChanged={onChanged} />
+    </View>
+  );
+}
+
+function PaymentBody({ order, onChanged }: { order: Order; onChanged: (o: Order) => void }) {
   const pay = useQuery(Q.payment(order.id), { staleTime: 0 });
   const [busy, setBusy] = useState(false);
   const p = pay.data;
@@ -516,6 +581,9 @@ function QrBlock({ info }: { info: PaymentInfo }) {
         <Button title="Сохранить QR" kind="secondary" small icon="share" onPress={share} style={{ flex: 1 }} />
       </View>
       {!qr.withAmount && <CopyRow label="Сумма" value={String(info.amount)} />}
+      <T v="small" center color={colors.textMuted} style={{ maxWidth: 320 }}>
+        QR принимают приложения банков Кыргызстана: Optima24, MBank, O!Деньги, Bakai24, Элдик и другие — раздел «Оплата по QR» → «Выбрать из галереи».
+      </T>
     </View>
   );
 }
@@ -783,6 +851,8 @@ const styles = StyleSheet.create({
   radioActive: { borderColor: colors.mango },
   radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.mango },
   payCard: { backgroundColor: colors.white, borderRadius: radius.xl, padding: space.lg, gap: space.md, ...shadows.soft },
+  methodChip: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: space.md, paddingHorizontal: 6, borderRadius: radius.lg, backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.border },
+  methodChipActive: { backgroundColor: colors.mango, borderColor: colors.mango },
   stepNum: { width: 24, height: 24, borderRadius: 12, backgroundColor: colors.mango, alignItems: 'center', justifyContent: 'center' },
   payState: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.lg },
   qrFrame: { padding: 12, borderRadius: radius.xl, backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.border },

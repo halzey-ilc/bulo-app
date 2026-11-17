@@ -279,6 +279,7 @@ export function OfficeDashboard() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.lg }} contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm }}>
               {isAdmin && <Quick icon="users" label={'Сотрудник\nили клиент'} tone={colors.cambodia} fg={colors.lime} onPress={() => router.navigate({ pathname: '/people', params: { seg: 'staff', create: '1' } })} />}
               <Quick icon="handshake" label={'Добавить\nпартнёра'} tone={colors.iceCube} fg={colors.blueberry} onPress={() => router.navigate({ pathname: '/people', params: { seg: 'partners', create: '1' } })} />
+              <Quick icon="box" label={'Склад\nцеха'} tone={colors.greenSoft} fg={colors.success} onPress={() => router.push('/output')} />
               <Quick icon="truck" label={'Курьеры\nна карте'} tone={colors.iceCube} fg={colors.blueberry} onPress={() => router.push('/admin/couriers')} />
               <Quick icon="doc" label={'Сводная\nнакладная'} tone={colors.softYellow} fg="#8A5A00" onPress={() => router.push('/admin/production')} />
               <Quick icon="tag" label={'Каталог\nи цены'} tone={colors.primarySoft} fg={colors.mango} onPress={() => router.push('/admin/catalog')} />
@@ -515,6 +516,19 @@ export function AccountantDashboard() {
         <DashSkeleton />
       ) : (
         <>
+          {/* Склад цеха: выпуск, резервы партнёров, проведение выпуска в 1С */}
+          <Touchable onPress={() => router.push('/output')} scaleTo={0.98} style={[st.hero, { backgroundColor: colors.greenSoft, padding: space.lg }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              <AIcon name="box" size={24} color={colors.success} />
+              <View style={{ flex: 1 }}>
+                <T v="h3">Склад цеха</T>
+                <T v="small" color={colors.textMuted}>
+                  Выпуск, резервы партнёров, проведение в 1С
+                </T>
+              </View>
+              <AIcon name="chevronRight" size={20} color={colors.textMuted} />
+            </View>
+          </Touchable>
           <Touchable onPress={() => router.navigate('/payments')} scaleTo={0.98} style={st.hero}>
             <HeroDecor />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>

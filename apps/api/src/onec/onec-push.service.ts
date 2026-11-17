@@ -284,6 +284,8 @@ export class OneCPushService implements OnModuleInit, OnModuleDestroy {
         where: {
           status: { in: ['PENDING', 'ERROR'] },
           attempts: { lt: MAX_ATTEMPTS },
+          // «Выпуск продукции» в yarosDataGate не принимается — он уходит через Excel или режим «1С забирает сама»
+          type: { not: 'OUTPUT' },
           // брони кофейни остаются для Excel, пока ONEC_SEND_CAFE не включён
           ...(this.sendCafe ? {} : { OR: [{ orderId: null }, { order: { channel: 'PARTNER' as const } }] }),
         },

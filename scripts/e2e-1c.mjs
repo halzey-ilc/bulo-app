@@ -51,6 +51,9 @@ async function main() {
   const rules = await call('GET', '/orders/rules', { token: partner });
   const mult = Number(p.multiplicity) || 1;
   const qty = Math.max(mult, Math.ceil((rules.minOrderSum || 0) / p.price / mult) * mult);
+  // цех вносит выпуск: ровно на два заказа — третий партнёр уже не успеет
+  await call('PUT', '/production/output', { token: workshop, body: { date: rules.earliestDeliveryDate, productId: p.id, qty: qty * 2 } });
+  if (rules.late) console.log('  (сейчас после отсечки — заказы ждут менеджера, проверка резерва пропущена)');
   const order = await call('POST', '/orders', {
     token: partner,
     body: { deliveryDate: rules.earliestDeliveryDate, items: [{ productId: p.id, qty }], comment: 'Проверка обмена с 1С', paymentMethod: 'BANK' },
@@ -90,6 +93,22 @@ async function main() {
   await call('POST', '/admin/onec/sync', { token: admin });
   d = await simOrder(o2.number);
   ok(d?.status === 'rejected', 'отмена → rejected', trail(d));
+
+  if (!rules.late) {
+    console.log('\n4б. Кто успел — тот забрал');
+    // первый заказ уже отгружен, второй отменён (резерв вернулся): свободно qty, берём всё
+    const o3 = await call('POST', '/orders', { token: partner, body: { deliveryDate: rules.earliestDeliveryDate, items: [{ productId: p.id, qty }], paymentMethod: 'BANK' } });
+    ok(!!o3.reservedAt, 'заказ до отсечки сразу резервирует товар');
+    let blocked = false;
+    try {
+      await call('POST', '/orders', { token: partner, body: { deliveryDate: rules.earliestDeliveryDate, items: [{ productId: p.id, qty: mult }], comment: 'опоздал' } });
+    } catch (e) {
+      blocked = /Не хватает|закончился/.test(e.message);
+    }
+    ok(blocked, 'опоздавший не может заказать сверх выпуска');
+    const cat = await call('GET', `/catalog/products?date=${rules.earliestDeliveryDate}`, { token: partner });
+    ok(cat.find((x) => x.id === p.id)?.stock === 0, 'в каталоге сразу «нет в наличии»');
+  }
 
   console.log('\n5. Очередь');
   const errors = await call('GET', '/admin/onec/documents?status=ERROR', { token: admin });

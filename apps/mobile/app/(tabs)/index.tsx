@@ -376,16 +376,16 @@ function CutoffCard({
       <View style={styles.promoTag}>
         <Icon name="clock" size={14} color={cutoff.open ? colors.mango : colors.coffee} strokeWidth={2} />
         <T v="caption" color={cutoff.open ? colors.mango : colors.coffee} style={{ fontFamily: fonts.extrabold }}>
-          {cutoff.open ? (cutoff.urgent ? 'УСПЕЙТЕ ОФОРМИТЬ' : 'ПРИЁМ ЗАКАЗОВ ОТКРЫТ') : 'ПРИЁМ НА ЗАВТРА ЗАКРЫТ'}
+          {cutoff.open ? (cutoff.urgent ? 'УСПЕЙТЕ ОФОРМИТЬ' : 'ПРИЁМ ЗАКАЗОВ ОТКРЫТ') : 'ПОСЛЕ ' + cutoff.cutoffTime}
         </T>
       </View>
       <T v="h2" color={colors.white} style={{ maxWidth: 250 }}>
-        {cutoff.open ? `На завтра — до ${cutoff.cutoffTime}` : `Доставим ${dayLabel(cutoff.earliest).toLowerCase()}`}
+        {cutoff.open ? `На завтра — до ${cutoff.cutoffTime}` : 'Заказ примет менеджер'}
       </T>
       <T v="small" color="rgba(255,255,255,0.92)" style={{ maxWidth: 260, fontFamily: fonts.semibold }}>
         {cutoff.open
           ? `До закрытия приёма осталось ${durationText(cutoff.leftMin)}`
-          : `Заказы на завтра принимаем до ${cutoff.cutoffTime}`}
+          : `До ${cutoff.cutoffTime} товар резервируется сразу, позже — после подтверждения менеджера`}
         {minSum ? ` · минимальный заказ ${money(minSum)}` : ''}
       </T>
       <Button

@@ -260,7 +260,7 @@ export interface OneCStatus {
   apiKeyConfigured?: boolean;
 }
 
-export type OneCDocType = 'CUSTOMER_ORDER' | 'PRODUCTION' | 'SALE';
+export type OneCDocType = 'CUSTOMER_ORDER' | 'PRODUCTION' | 'SALE' | 'CANCEL' | 'OUTPUT';
 
 export interface OneCDocument {
   id: string;

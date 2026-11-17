@@ -5,6 +5,7 @@ import {
   checkDeliveryDate,
   checkMultiplicity,
   earliestDeliveryDate,
+  isLateOrder,
   paymentAllowed,
 } from './order-rules';
 
@@ -22,14 +23,16 @@ describe('checkDeliveryDate', () => {
     expect(checkDeliveryDate('2026-11-03', '16:00', morning)).toBeNull();
   });
 
-  it('закрывает завтра после отсечки, но пускает послезавтра', () => {
-    expect(checkDeliveryDate('2026-11-03', '16:00', evening)).toMatch(/закрыт в 16:00/);
-    expect(checkDeliveryDate('2026-11-04', '16:00', evening)).toBeNull();
+  it('после отсечки завтра не закрывается — заказ просто ждёт менеджера', () => {
+    expect(checkDeliveryDate('2026-11-03', '16:00', evening)).toBeNull();
+    expect(isLateOrder('16:00', evening)).toBe(true);
+    expect(isLateOrder('16:00', morning)).toBe(false);
+    expect(isLateOrder('20:00', evening)).toBe(false);
   });
 
-  it('считает ближайшую дату с учётом отсечки', () => {
+  it('ближайшая дата — завтра', () => {
     expect(earliestDeliveryDate('16:00', morning)).toBe('2026-11-03');
-    expect(earliestDeliveryDate('16:00', evening)).toBe('2026-11-04');
+    expect(earliestDeliveryDate('16:00', evening)).toBe('2026-11-03');
   });
 });
 

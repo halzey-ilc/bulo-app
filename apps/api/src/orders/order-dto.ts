@@ -111,6 +111,11 @@ export class StatusDto {
   cashReceived?: boolean;
 }
 
+export class PaymentMethodDto {
+  @IsIn(['QR', 'BANK', 'CASH'])
+  paymentMethod: 'QR' | 'BANK' | 'CASH';
+}
+
 export class RejectPaymentDto {
   @IsString()
   @MaxLength(300)

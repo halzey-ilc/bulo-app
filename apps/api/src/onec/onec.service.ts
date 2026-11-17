@@ -13,6 +13,7 @@ const DOC_LABELS: Record<OneCDocType, string> = {
   PRODUCTION: 'Заказ на производство',
   SALE: 'Реализация товаров и услуг',
   CANCEL: 'Отмена заказа (возврат товара)',
+  OUTPUT: 'Выпуск продукции',
 };
 
 /** Название для сравнения с 1С: без регистра, кавычек, лишних пробелов, ё = е. */
@@ -304,7 +305,7 @@ export class OneCService {
     });
 
     const orderRows = docs
-      .filter((d) => d.type !== 'PRODUCTION')
+      .filter((d) => d.type !== 'PRODUCTION' && d.type !== 'OUTPUT')
       .flatMap((d) => {
         const p = d.payload as unknown as OrderPayload;
         return p.items.map((i) => ({
@@ -336,6 +337,13 @@ export class OneCService {
           unit: i.unit,
           qty: i.qty,
         }));
+      });
+
+    const outputRows = docs
+      .filter((d) => d.type === 'OUTPUT')
+      .flatMap((d) => {
+        const p = d.payload as unknown as { date: string; warehouse: string | null; items: { productOneCId: string | null; name: string; unit: string; qty: number }[] };
+        return p.items.map((i) => ({ date: p.date, warehouse: p.warehouse ?? '', code: i.productOneCId ?? '', name: i.name, unit: i.unit, qty: i.qty }));
       });
 
     const sheets: ExcelSheet[] = [
@@ -372,6 +380,19 @@ export class OneCService {
           { header: 'Кол-во', key: 'qty', width: 12, kind: 'qty' },
         ],
         rows: productionRows,
+      },
+      {
+        name: 'Выпуск',
+        heading: ['Выпуск продукции цеха (приход на склад)'],
+        columns: [
+          { header: 'Дата', key: 'date', width: 12 },
+          { header: 'Склад 1С', key: 'warehouse', width: 14 },
+          { header: 'Код номенклатуры 1С', key: 'code', width: 18 },
+          { header: 'Номенклатура', key: 'name', width: 30 },
+          { header: 'Ед.', key: 'unit', width: 8 },
+          { header: 'Кол-во', key: 'qty', width: 12, kind: 'qty' },
+        ],
+        rows: outputRows,
       },
     ];
     const buffer = await this.excel.build(sheets);

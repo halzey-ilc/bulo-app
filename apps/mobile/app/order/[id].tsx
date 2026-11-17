@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Order } from '../../src/api';
+import { errorMessage, Order, Orders } from '../../src/api';
 import { FadeIn, Pulse } from '../../src/components/motion';
 import { hapticSuccess } from '../../src/components/ui';
 import { invalidate } from '../../src/lib/cache';
@@ -89,6 +89,32 @@ export default function OrderDetail() {
 
         {/* Оплата: QR с суммой, реквизиты, «Я оплатил» */}
         {buyer && <PaymentPanel order={order} onChanged={() => refresh()} />}
+        {/* Заказ после 20:00: товар не зарезервирован, пока менеджер не примет */}
+        {!buyer && !cafe && order.late && !order.reservedAt && order.status === 'NEW' && (
+          <Card style={{ backgroundColor: colors.softYellow, gap: space.sm }}>
+            <T v="h3" color={colors.coffee}>
+              Заказ после отсечки — ждёт решения
+            </T>
+            <T v="small" color={colors.textMuted}>
+              Товар не зарезервирован. «Принять» — зарезервировать, если его ещё не разобрали. Иначе поправьте состав или отклоните.
+            </T>
+            {(persona === 'admin' || persona === 'manager') && (
+              <Button
+                title="Принять заказ"
+                icon="check"
+                onPress={async () => {
+                  try {
+                    await Orders.accept(order.id);
+                    toast.success('Заказ принят, товар зарезервирован');
+                    onDone();
+                  } catch (e) {
+                    toast.error(errorMessage(e));
+                  }
+                }}
+              />
+            )}
+          </Card>
+        )}
         {/* Кассиру: подарок по акции и карта гостя — чтобы не взять лишнего и ответить гостю */}
         {!buyer && cafe && (order.freeCoffees > 0 || order.guestLoyalty) && (
           <Card style={{ backgroundColor: colors.softYellow, gap: 4 }}>

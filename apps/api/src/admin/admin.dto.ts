@@ -92,6 +92,7 @@ export class UpdateUserDto {
 
 export class SettingsDto {
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Время в формате ЧЧ:ММ' }) cutoffTime?: string;
+  @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Время в формате ЧЧ:ММ' }) paymentDeadline?: string;
   @IsOptional() @IsNumber() @Min(0) minOrderSum?: number;
   @IsOptional() @IsString() companyName?: string;
   @IsOptional() @IsString() phone?: string;

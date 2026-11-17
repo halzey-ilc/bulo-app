@@ -93,6 +93,9 @@ export const Orders = {
   /** Отметить, что деньги получены (наличные при выдаче/доставке). */
   markPaid: (id: string, extra: { paymentMethod?: string; comment?: string } = {}) => api.post<Order>(`/orders/${id}/payment`, extra),
   /** Подтвердить заказ после оплаты (админ, менеджер; бронь кофейни — ещё и кассир). */
+  /** Менеджер принимает заказ после 20:00 — товар резервируется */
+  accept: (id: string) => api.post<Order>(`/orders/${id}/accept`),
+  setPaymentMethod: (id: string, paymentMethod: PaymentMethod) => api.post<Order>(`/orders/${id}/payment-method`, { paymentMethod }),
   confirm: (id: string, dto: { paymentMethod?: PaymentMethod; paid?: boolean; comment?: string } = {}) =>
     api.post<Order>(`/orders/${id}/confirm`, dto),
   payment: (id: string) => api.get<PaymentInfo>(`/orders/${id}/payment`),
@@ -172,4 +175,31 @@ export const Production = {
   summary: (date: string) => api.get<ProductionSummary>(`/production/summary${qs({ date })}`),
   createSheet: (date: string) => api.post<ProductionSheet>('/production/sheets', { date }),
   sheet: (id: string) => api.get<ProductionSheet>(`/production/sheets/${id}`),
+  /** Выпуск цеха на дату: выпуск, резерв партнёров, остаток */
+  output: (date: string) => api.get<OutputDay>(`/production/output${qs({ date })}`),
+  setOutput: (date: string, productId: string, qty: number) =>
+    api.put<OutputStock>('/production/output', { date, productId, qty }),
+  postOutput: (date: string) => api.post<{ posted: number; documentId: string }>('/production/output/post', { date }),
 };
+
+export interface OutputStock {
+  output: number;
+  reserved: number;
+  left: number;
+}
+
+export interface OutputItem extends OutputStock {
+  productId: string;
+  name: string;
+  unit: string;
+  multiplicity: number;
+  category: string;
+  photoUrl: string | null;
+  unposted: number;
+}
+
+export interface OutputDay {
+  date: string;
+  items: OutputItem[];
+  totals: { output: number; reserved: number; left: number; unposted: number };
+}

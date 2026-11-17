@@ -146,6 +146,8 @@ export interface Product {
   promo?: boolean;
   /** Свободный остаток из 1С; null — не отслеживается */
   stock?: number | null;
+  /** партнёрский каталог: дата доставки, на которую посчитан остаток */
+  stockDate?: string | null;
   /** Филиал, по которому посчитана цена (меню кофейни) */
   branchId?: string | null;
 }
@@ -198,6 +200,10 @@ export interface Order {
   discount: number;
   freeCoffees: number;
   confirmedAt: string | null;
+  /** товар зарезервирован из выпуска цеха */
+  reservedAt?: string | null;
+  /** оформлен после 20:00 — ждёт менеджера */
+  late?: boolean;
   paymentClaimedAt: string | null;
   receiptUrl: string | null;
   /** Сотрудник не нашёл оплату — причина */
@@ -218,6 +224,10 @@ export interface OrderRules {
   cutoffTime: string;
   minOrderSum: number;
   earliestDeliveryDate: string;
+  /** сейчас после отсечки: заказ ждёт менеджера */
+  late?: boolean;
+  /** неоплаченный резерв на завтра снимается в это время */
+  paymentDeadline?: string;
   promo?: { enabled: boolean; every: number };
   payment?: { qr: boolean; bank: boolean };
 }

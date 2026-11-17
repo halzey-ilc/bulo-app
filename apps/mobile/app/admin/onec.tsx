@@ -19,6 +19,7 @@ const TYPE_LABEL: Record<OneCDoc['type'], string> = {
   PRODUCTION: 'Заказ на производство',
   SALE: 'Реализация',
   CANCEL: 'Отмена (возврат)',
+  OUTPUT: 'Выпуск продукции',
 };
 
 /** 1С: документы к передаче, ошибки с повтором, Excel-выгрузка. */

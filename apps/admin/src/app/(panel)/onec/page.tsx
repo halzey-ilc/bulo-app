@@ -15,6 +15,8 @@ const TYPE_LABELS: Record<OneCDocType, string> = {
   CUSTOMER_ORDER: 'Заказ клиента',
   PRODUCTION: 'Заказ на производство',
   SALE: 'Реализация',
+  CANCEL: 'Отмена (возврат)',
+  OUTPUT: 'Выпуск продукции',
 };
 
 const STATUS_CHIP: Record<string, { label: string; cls: string }> = {

@@ -55,6 +55,20 @@ export default function Workshop() {
         ))}
       </View>
 
+      {/* Главное для цеха: выпуск на дату — это остаток, из которого заказывают партнёры */}
+      <Touchable onPress={() => router.push({ pathname: '/output', params: { date } })} style={styles.outputCard} scaleTo={0.98}>
+        <Icon name="box" size={26} color={colors.oatMilk} />
+        <View style={{ flex: 1 }}>
+          <T v="h3" color={colors.oatMilk}>
+            Выпуск на {dayLabel(date).toLowerCase()}
+          </T>
+          <T v="small" color="rgba(249,245,230,0.8)">
+            Внесите, сколько выпустите, — партнёры заказывают из этого остатка
+          </T>
+        </View>
+        <Icon name="chevronRight" size={20} color={colors.oatMilk} />
+      </Touchable>
+
       {summary.loading ? (
         <View style={{ gap: space.md }}>
           <Skeleton style={{ height: 96, borderRadius: radius.xl }} />
@@ -179,6 +193,7 @@ function Stat({ value, label, bg, fg }: { value: number; label: string; bg: stri
 }
 
 const styles = StyleSheet.create({
+  outputCard: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: colors.cambodia, borderRadius: radius.xl, padding: space.lg },
   stat: { flex: 1, borderRadius: radius.xl, padding: space.md, paddingVertical: space.lg },
   okIcon: { width: 44, height: 44, borderRadius: 16, backgroundColor: colors.greenSoft, alignItems: 'center', justifyContent: 'center' },
   sheet: {

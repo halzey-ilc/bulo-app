@@ -51,16 +51,17 @@ export function useCutoff(rules: OrderRules | undefined, daysCount = 10): Cutoff
     return () => clearInterval(t);
   }, []);
   return useMemo(() => {
-    const cutoffTime = rules?.cutoffTime ?? '16:00';
+    const cutoffTime = rules?.cutoffTime ?? '20:00';
     const b = bishkekNow(now);
     const left = toMinutes(cutoffTime) - b.minutes;
     const open = left > 0;
-    const computed = addDaysIso(b.date, open ? 1 : 2);
+    // после отсечки завтра не закрывается — заказ просто ждёт решения менеджера
+    const computed = addDaysIso(b.date, 1);
     const earliest = rules?.earliestDeliveryDate && rules.earliestDeliveryDate > computed ? rules.earliestDeliveryDate : computed;
     const days = Array.from({ length: daysCount }, (_, i) => addDaysIso(earliest, i));
     const text = open
       ? `До закрытия приёма на завтра осталось ${durationText(left)}`
-      : `Приём на завтра закрыт в ${cutoffTime} — ближайшая доставка послезавтра`;
+      : `После ${cutoffTime} заказ ждёт подтверждения менеджера — товар зарезервируется, когда его примут`;
     return { open, leftMin: Math.max(0, left), urgent: open && left <= 60, earliest, days, cutoffTime, text };
   }, [rules?.cutoffTime, rules?.earliestDeliveryDate, now, daysCount]);
 }

@@ -16,6 +16,7 @@ import { colors, radius, space } from '../../src/theme';
 
 const KEYS = [
   'cutoffTime',
+  'paymentDeadline',
   'minOrderSum',
   'companyName',
   'phone',
@@ -41,7 +42,7 @@ const toForm = (s: Settings): Form =>
     qrWithAmount: !!s.qrWithAmount,
     promoEnabled: s.promoEnabled !== false,
   }) as Form;
-const TIMES = ['12:00', '14:00', '15:00', '16:00', '17:00', '18:00'];
+const TIMES = ['16:00', '17:00', '18:00', '19:00', '20:00', '21:00'];
 
 export default function SettingsScreen() {
   const persona = usePersona();
@@ -184,8 +185,18 @@ export default function SettingsScreen() {
             </View>
           )}
           <T v="small" color={colors.textMuted}>
-            После {timeOk ? f.cutoffTime : '…'} заказ уходит на послезавтра.
+            До {timeOk ? f.cutoffTime : '…'} заказ сразу резервирует товар из выпуска цеха. Позже — ждёт, пока его примет менеджер.
           </T>
+          <Field
+            label="Неоплаченный резерв снимается в"
+            value={f.paymentDeadline}
+            onChangeText={set('paymentDeadline')}
+            editable={!ro}
+            maxLength={5}
+            placeholder="21:00"
+            error={f.paymentDeadline && !/^([01]\d|2[0-3]):[0-5]\d$/.test(f.paymentDeadline) ? 'ЧЧ:ММ' : null}
+            hint="Заказ на завтра без оплаты к этому времени отменяется, товар возвращается в продажу"
+          />
           <Field label="Минимальная сумма заказа, сом" value={f.minOrderSum} onChangeText={(v) => set('minOrderSum')(v.replace(/[^\d.,]/g, ''))} editable={!ro} keyboardType="decimal-pad" hint={sum >= 0 ? `Сейчас: ${money(sum) || '0 сом'}` : undefined} />
         </Group>
 

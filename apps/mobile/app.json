@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "BULO",
+    "name": "bulo.factory",
     "slug": "bulo",
     "scheme": "bulo",
     "version": "1.4.0",
@@ -43,7 +43,7 @@
       "favicon": "./assets/favicon.png",
       "bundler": "metro",
       "output": "single",
-      "name": "BULO",
+      "name": "bulo.factory",
       "themeColor": "#E94F15",
       "backgroundColor": "#F9F5E6"
     },

@@ -12,11 +12,12 @@ import * as QRCode from 'qrcode';
 import { ORDER_STATUS_LABELS } from '@bulo/shared';
 import { AuditService } from '../common/audit.service';
 import { AuthUser, canOrder, isStaff } from '../common/auth-user';
-import { isIsoDate, localNow, toDbDate } from '../common/dates';
+import { addDays, fromDbDate, isIsoDate, localNow, toDbDate } from '../common/dates';
 import { buildPaymentQr } from '../common/elqr';
 import { NotificationsService } from '../common/notifications.service';
 import { PrismaService } from '../common/prisma.service';
 import { SettingsService } from '../common/settings.service';
+import { PartnerStockService } from '../common/partner-stock';
 import { StockService } from '../common/stock.service';
 import { OutboxService } from '../onec/outbox.service';
 import { buyerName, ConfirmDto, CreateOrderDto, OrderItemInput, orderInclude, serializeOrder, StatusDto } from './order-dto';
@@ -26,6 +27,7 @@ import {
   canConfirm,
   canTransition,
   checkDeliveryDate,
+  isLateOrder,
   checkMultiplicity,
   EDITABLE_STATUSES,
   paymentAllowed,
@@ -72,12 +74,16 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     private readonly outbox: OutboxService,
     private readonly audit: AuditService,
     private readonly stock: StockService,
+    private readonly partnerStock: PartnerStockService,
   ) {}
 
   onModuleInit() {
     if (process.env.NODE_ENV === 'test') return;
     // каждые 10 минут снимаем неоплаченные брони, которые так и не забрали
-    this.timer = setInterval(() => void this.expireReservations().catch((e) => this.logger.warn(e.message)), 10 * 60_000);
+    this.timer = setInterval(() => {
+      void this.expireReservations().catch((e) => this.logger.warn(e.message));
+      void this.expireUnpaidPartner().catch((e) => this.logger.warn(e.message));
+    }, 5 * 60_000);
   }
 
   onModuleDestroy() {
@@ -236,8 +242,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const twin = await this.recentTwin(user.id, total, lines);
     if (twin) return serializeOrder(twin);
 
-    const order = await this.prisma.order.create({
+    // до отсечки (20:00) товар резервируется сразу — кто раньше, того и товар; после — ждёт менеджера
+    const late = isLateOrder(settings.cutoffTime);
+    const order = await this.prisma.$transaction(async (tx) => {
+      if (!late) await this.partnerStock.assertAvailable(tx, dto.deliveryDate!, lines);
+      return tx.order.create({
       data: {
+        late,
+        reservedAt: late ? null : new Date(),
         channel: 'PARTNER',
         partnerId,
         createdById: user.id,
@@ -250,16 +262,33 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         paymentMethod: method,
         total,
         items: { create: lines },
-        history: { create: { to: 'NEW', userId: user.id, comment: `Оплата: ${PAYMENT_LABELS[method]}` } },
+        history: {
+          create: {
+            to: 'NEW',
+            userId: user.id,
+            comment: late
+              ? `После ${settings.cutoffTime}: ждёт решения менеджера. Оплата: ${PAYMENT_LABELS[method]}`
+              : `Товар зарезервирован. Оплата: ${PAYMENT_LABELS[method]}`,
+          },
+        },
       },
       include: orderInclude,
+      });
     });
-    // В цех и в 1С заказ уйдёт после подтверждения оплаты админом или менеджером
-    await this.notifications.toRoles(['ADMIN', 'MANAGER', 'ACCOUNTANT'], {
-      title: `Заказ №${order.number} ждёт оплаты`,
-      body: `${order.partner!.name} — ${total} сом на ${dto.deliveryDate}, ${PAYMENT_LABELS[method].toLowerCase()}`,
-      orderId: order.id,
-    });
+    if (late) {
+      await this.notifications.toRoles(['ADMIN', 'MANAGER'], {
+        title: `Заказ №${order.number} после ${settings.cutoffTime} — примите или отклоните`,
+        body: `${order.partner!.name} — ${total} сом на ${dto.deliveryDate}. Товар не зарезервирован, пока вы не примете`,
+        orderId: order.id,
+      });
+    } else {
+      // в цех и в 1С заказ уйдёт после подтверждения оплаты
+      await this.notifications.toRoles(['ADMIN', 'MANAGER', 'ACCOUNTANT'], {
+        title: `Заказ №${order.number} ждёт оплаты`,
+        body: `${order.partner!.name} — ${total} сом на ${dto.deliveryDate}, ${PAYMENT_LABELS[method].toLowerCase()}. Неоплаченный резерв снимется в ${settings.paymentDeadline}`,
+        orderId: order.id,
+      });
+    }
     return serializeOrder(order);
   }
 
@@ -448,6 +477,26 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** Покупатель меняет способ оплаты, пока не оплатил и не отправил чек. */
+  async changePaymentMethod(user: AuthUser, id: string, method: string) {
+    const order = await this.prisma.order.findFirst({ where: this.scope(user, { id }) });
+    if (!order) throw new NotFoundException('Заказ не найден');
+    if (!paymentAllowed(method, order.channel)) throw new BadRequestException('Этот способ оплаты здесь не принимается');
+    if (order.paidAt || order.confirmedAt) throw new BadRequestException('Заказ уже оплачен или подтверждён');
+    if (order.paymentClaimedAt) throw new BadRequestException('Чек уже на проверке — дождитесь ответа');
+    if (order.status === 'REJECTED' || order.status === 'CANCELLED') throw new BadRequestException('Заказ отменён');
+    if (order.paymentMethod === method) return serializeOrder(await this.prisma.order.findUniqueOrThrow({ where: { id }, include: orderInclude }));
+    const updated = await this.prisma.order.update({
+      where: { id },
+      data: {
+        paymentMethod: method,
+        history: { create: { from: order.status, to: order.status, userId: user.id, comment: `Способ оплаты: ${PAYMENT_LABELS[method as PaymentMethod]}` } },
+      },
+      include: orderInclude,
+    });
+    return serializeOrder(updated);
+  }
+
   /** Покупатель сообщает, что оплатил по QR или переводом (можно с фото чека). */
   async claimPaid(user: AuthUser, id: string, receiptUrl?: string) {
     const order = await this.prisma.order.findFirst({ where: this.scope(user, { id }), include: { partner: true, createdBy: true } });
@@ -496,6 +545,8 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!paymentAllowed(method, order.channel)) throw new BadRequestException('Этот способ оплаты здесь не принимается');
     // QR и перевод подтверждаем, когда деньги пришли; наличные — когда отдадут при выдаче/доставке
     const paidNow = method !== 'CASH' || dto.paid === true;
+    // заказ после 20:00 ещё без резерва — подтверждение его принимает (если товар не разобрали)
+    if (order.channel === 'PARTNER' && !order.reservedAt) await this.reserve(id, user);
     // товар мог закончиться, а подарок по акции — уже не положен (карта изменилась), пока бронь ждала
     await this.checkStockFor(id);
     await this.repromo(id);
@@ -563,6 +614,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         : await this.defaultPriceTypeId(order.partner?.priceTypeId ?? null);
     const { lines, total } = await this.priceItems(priceTypeId, items, await this.stock.warehouseFor(order));
     const updated = await this.prisma.$transaction(async (tx) => {
+      // резерв пересчитывается: новый состав должен уместиться в остаток (без учёта этого же заказа)
+      if (order.channel === 'PARTNER' && order.reservedAt) {
+        await this.partnerStock.assertAvailable(tx, fromDbDate(order.deliveryDate), lines, id);
+      }
       await tx.orderItem.deleteMany({ where: { orderId: id } });
       return tx.order.update({
         where: { id },
@@ -647,6 +702,78 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       orderId: id,
     });
     return serializeOrder(updated);
+  }
+
+  /** Резерв товара под заказ партнёра (под блокировкой даты). Кто-то успел раньше — понятная ошибка. */
+  private async reserve(id: string, user: AuthUser) {
+    await this.prisma.$transaction(async (tx) => {
+      const o = await tx.order.findUniqueOrThrow({ where: { id }, include: { items: true } });
+      if (o.reservedAt) return;
+      await this.partnerStock.assertAvailable(
+        tx,
+        fromDbDate(o.deliveryDate),
+        o.items.map((i) => ({ productId: i.productId, name: i.name, qty: Number(i.qty) })),
+        id,
+      );
+      await tx.order.update({
+        where: { id },
+        data: {
+          reservedAt: new Date(),
+          history: { create: { from: o.status, to: o.status, userId: user.id, comment: 'Заказ принят — товар зарезервирован' } },
+        },
+      });
+    });
+  }
+
+  /** Менеджер принимает заказ, оформленный после 20:00: товар резервируется, партнёр может оплачивать. */
+  async accept(user: AuthUser, id: string) {
+    const order = await this.prisma.order.findUnique({ where: { id } });
+    if (!order) throw new NotFoundException('Заказ не найден');
+    if (order.channel !== 'PARTNER') throw new BadRequestException('Принимать так можно только заказы партнёров');
+    if (order.status !== 'NEW') throw new BadRequestException('Заказ уже обработан');
+    if (order.reservedAt) throw new BadRequestException('Заказ уже принят');
+    await this.reserve(id, user);
+    await this.audit.log(user.id, 'order.accept', 'Order', id);
+    const s = await this.settings.get();
+    await this.notifications.toUsers([order.createdById], {
+      title: `Заказ №${order.number} принят`,
+      body: order.paidAt ? 'Товар зарезервирован' : `Товар зарезервирован. Оплатите до ${s.paymentDeadline}, иначе резерв снимется`,
+      orderId: id,
+    });
+    return serializeOrder(await this.prisma.order.findUniqueOrThrow({ where: { id }, include: orderInclude }));
+  }
+
+  /**
+   * Неоплаченный резерв партнёра не держим вечно: на завтра — снимаем в paymentDeadline (21:00),
+   * на прошедшие даты — сразу. Заказ, по которому прислали чек, не трогаем — его проверяет сотрудник.
+   * Заказы после 20:00, которые менеджер так и не принял до дня доставки, тоже снимаются.
+   */
+  async expireUnpaidPartner(now = new Date()) {
+    const s = await this.settings.get();
+    const local = localNow(now);
+    const tomorrow = addDays(local.date, 1);
+    const lastDay = local.time >= s.paymentDeadline ? tomorrow : local.date;
+    const stale = await this.prisma.order.findMany({
+      where: {
+        channel: 'PARTNER',
+        status: 'NEW',
+        confirmedAt: null,
+        paidAt: null,
+        paymentClaimedAt: null,
+        OR: [
+          { reservedAt: { not: null }, deliveryDate: { lte: toDbDate(lastDay) } },
+          { reservedAt: null, deliveryDate: { lte: toDbDate(local.date) } },
+        ],
+      },
+      select: { id: true, reservedAt: true },
+    });
+    for (const o of stale) {
+      await this.transition(o.id, 'CANCELLED', null, {
+        comment: o.reservedAt ? `Не оплачен до ${s.paymentDeadline} — резерв снят, товар вернулся в продажу` : 'Заказ после отсечки не приняли вовремя',
+      });
+    }
+    if (stale.length) this.logger.log(`Снято неоплаченных заказов партнёров: ${stale.length}`);
+    return stale.length;
   }
 
   /**

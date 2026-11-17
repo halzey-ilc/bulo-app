@@ -253,7 +253,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         channel: 'PARTNER',
         partnerId,
         createdById: user.id,
-        deliveryDate: toDbDate(dto.deliveryDate),
+        deliveryDate: toDbDate(dto.deliveryDate!),
         deliveryAddress: address.address,
         deliveryLat: address.lat,
         deliveryLng: address.lng,

@@ -99,6 +99,7 @@ export default function OneCScreen() {
       <Screen refreshing={docs.refreshing} onRefresh={() => { docs.refresh(); setCardKey((k) => k + 1); }}>
         <OneCCard key={cardKey} compact />
         <Button kind="secondary" small icon="refresh" title="Синхронизировать сейчас" onPress={syncNow} loading={busyId === 'sync'} />
+        <Button kind="secondary" small icon="box" title="Товары ↔ 1С: привязка" onPress={() => router.push('/admin/onec-map')} />
         <View style={{ gap: space.sm }}>
           <Label>Выгрузка</Label>
           <ExcelRow title="Выгрузить в Excel" subtitle="Документы, ещё не переданные в 1С" file={() => ExcelPaths.onec(false)} />

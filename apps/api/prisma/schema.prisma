@@ -515,6 +515,16 @@ model OneCDocument {
 }
 
 /// Контрагенты, загруженные из 1С, — админ сопоставляет с ними партнёров.
+/// Товар из выгрузки 1С (yarosDataGate /goods): справочник для привязки товаров BULO к GUID 1С
+model OneCProduct {
+  oneCId    String   @id
+  title     String
+  category  String?
+  measure   String?
+  price     Decimal? @db.Decimal(12, 2)
+  updatedAt DateTime @updatedAt
+}
+
 model OneCCounterparty {
   oneCId    String   @id
   name      String

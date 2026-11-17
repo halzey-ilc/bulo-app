@@ -14,12 +14,18 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { OneCDocStatus, OneCDocType } from '@prisma/client';
+import { IsOptional, IsString } from 'class-validator';
 import type { Response } from 'express';
 import { Public, Roles } from '../common/decorators';
 import { sendFile } from '../common/send-file';
 import { AckDto, CounterpartiesDto, NomenclatureDto, PricesImportDto, PriceTypesDto, StockImportDto } from './onec.dto';
 import { OneCPushService } from './onec-push.service';
 import { OneCService } from './onec.service';
+
+class LinkProductDto {
+  @IsString() productId: string;
+  @IsOptional() @IsString() oneCId?: string | null;
+}
 
 /** 1С авторизуется ключом в заголовке X-Api-Key. */
 @Injectable()
@@ -107,6 +113,19 @@ export class OneCAdminController {
   @Get('check')
   check() {
     return this.push.check();
+  }
+
+  /** Товары BULO и товары 1С: что к чему привязано. */
+  @Get('product-map')
+  @Roles('ADMIN', 'MANAGER', 'ACCOUNTANT')
+  productMap() {
+    return this.onec.productMap();
+  }
+
+  @Post('product-map')
+  @Roles('ADMIN', 'MANAGER', 'ACCOUNTANT')
+  linkProduct(@Body() dto: LinkProductDto) {
+    return this.onec.linkProduct(dto.productId, dto.oneCId ?? null);
   }
 
   /** Забрать каталог партнёров (группы, товары, оптовые цены) из 1С прямо сейчас. */

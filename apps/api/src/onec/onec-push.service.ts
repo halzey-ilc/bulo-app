@@ -345,7 +345,9 @@ export class OneCPushService implements OnModuleInit, OnModuleDestroy {
     this.catalogBusy = true;
     try {
       const [cats, goods] = await Promise.all([this.list<YarosCategory>('/categories', 'categories'), this.allGoods()]);
-      const result = await this.importCatalog(cats, goods);
+      // по умолчанию — только справочник и привязка GUID: каталог, цены и видимость в BULO не трогаем.
+      // full — полный импорт каталога партнёров из 1С (когда Ярос настроит выгрузку опта)
+      const result = process.env.ONEC_CATALOG_MODE === 'full' ? await this.importCatalog(cats, goods) : await this.linkCatalog(goods);
       await this.prisma.oneCSyncLog.create({
         data: { direction: 'IN', entity: 'catalog', ok: true, count: goods.length, message: JSON.stringify(result).slice(0, 1000) },
       });
@@ -358,6 +360,46 @@ export class OneCPushService implements OnModuleInit, OnModuleDestroy {
     } finally {
       this.catalogBusy = false;
     }
+  }
+
+  /**
+   * Режим «привязка»: сохраняем справочник товаров 1С и привязываем к ним товары BULO по точному названию.
+   * Остальное админ сопоставляет вручную (экран «Товары ↔ 1С»). Каталог, цены и видимость не меняются.
+   */
+  private async linkCatalog(goods: YarosGood[]) {
+    const live = goods.filter((g) => g.ID && g.TITLE && normName(g.CATEGORY_NAME ?? '') !== 'удаленные');
+    for (const g of live) {
+      const data = {
+        title: g.TITLE.trim(),
+        category: g.CATEGORY_NAME?.trim() || null,
+        measure: g.MEASURE?.trim() || null,
+        price: parseYarosPrice(g.PRICE),
+      };
+      await this.prisma.oneCProduct.upsert({ where: { oneCId: g.ID }, create: { oneCId: g.ID, ...data }, update: data });
+    }
+    const ids = new Set(live.map((g) => g.ID));
+    await this.prisma.oneCProduct.deleteMany({ where: { oneCId: { notIn: [...ids] } } });
+
+    const byName = new Map<string, string>();
+    for (const g of live) if (!byName.has(normName(g.TITLE))) byName.set(normName(g.TITLE), g.ID);
+    const products = await this.prisma.product.findMany({ select: { id: true, name: true, oneCId: true, category: { select: { section: true } } } });
+    const taken = new Set(products.map((p) => p.oneCId).filter(Boolean) as string[]);
+    let linked = 0;
+    for (const p of products) {
+      if (p.oneCId && !p.oneCId.startsWith('demo-')) continue;
+      const id = byName.get(normName(p.name));
+      if (!id || taken.has(id)) continue;
+      await this.prisma.product.update({ where: { id: p.id }, data: { oneCId: id } });
+      taken.add(id);
+      linked++;
+    }
+    const partner = products.filter((p) => p.category.section === null);
+    const fresh = await this.prisma.product.findMany({
+      where: { id: { in: partner.map((p) => p.id) }, visible: true },
+      select: { name: true, oneCId: true },
+    });
+    const unlinked = fresh.filter((p) => !p.oneCId || p.oneCId.startsWith('demo-') || !ids.has(p.oneCId)).map((p) => p.name);
+    return { mode: 'link', goods: live.length, linkedNow: linked, withoutOneCCode: unlinked };
   }
 
   private async importCatalog(cats: YarosCategory[], goods: YarosGood[]) {
@@ -429,8 +471,8 @@ export class OneCPushService implements OnModuleInit, OnModuleDestroy {
             ...fields,
             weight: fields.weight ?? product.weight,
             description: product.description || g.DESCRIPTION?.trim() || null,
-            // выключили в 1С — прячем; включённый обратно товар показывает менеджер
-            ...(g.ACTIVITY === false ? { visible: false } : {}),
+            // выключили в 1С — прячем (только если ONEC_RESPECT_ACTIVITY=true: на стенде Яроса все товары «неактивны»)
+            ...(g.ACTIVITY === false && process.env.ONEC_RESPECT_ACTIVITY === 'true' ? { visible: false } : {}),
           },
         });
         updated++;
@@ -443,7 +485,7 @@ export class OneCPushService implements OnModuleInit, OnModuleDestroy {
             oneCId: g.ID,
             description: g.DESCRIPTION?.trim() || null,
             sortOrder: g.SORT_PRIORITY ?? 0,
-            visible: g.ACTIVITY !== false,
+            visible: g.ACTIVITY !== false || process.env.ONEC_RESPECT_ACTIVITY !== 'true',
           },
           include: { category: true },
         });
@@ -457,7 +499,8 @@ export class OneCPushService implements OnModuleInit, OnModuleDestroy {
       for (const t of priceTypes) {
         let price = byName.get(normName(t.name)) ?? null;
         if (price !== null) typesMatched.add(t.name);
-        if (price === null && t.isDefault) price = parseYarosPrice(g.PRICE);
+        // PRICE — цена типа, настроенного у пользователя 1С; берём, только если это точно оптовая (ONEC_USER_PRICE_IS_WHOLESALE=true)
+        if (price === null && t.isDefault && process.env.ONEC_USER_PRICE_IS_WHOLESALE === 'true') price = parseYarosPrice(g.PRICE);
         if (price === null) continue;
         any = true;
         await this.prisma.price.upsert({

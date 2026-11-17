@@ -113,6 +113,11 @@ export interface PartnerDetail extends AdminPartner {
   counterparty: Counterparty | null;
 }
 
+export interface ProductMap {
+  products: { id: string; name: string; unit: string; category: string; cafe: boolean; oneCId: string | null; oneCTitle: string | null }[];
+  goods: { oneCId: string; title: string; category: string | null; measure: string | null; price: number | null }[];
+}
+
 export interface CourierLive {
   id: string;
   name: string;
@@ -389,6 +394,8 @@ export const Admin = {
   products: () => api.get<AdminProduct[]>('/admin/catalog/products'),
   categories: () => api.get<AdminCategory[]>('/admin/catalog/categories'),
   couriers: () => api.get<CouriersOverview>('/courier/overview'),
+  productMap: () => api.get<ProductMap>('/admin/onec/product-map'),
+  linkProduct: (productId: string, oneCId: string | null) => api.post<{ ok: boolean }>('/admin/onec/product-map', { productId, oneCId }),
   updateCategory: (id: string, dto: Partial<Pick<AdminCategory, 'name' | 'visible' | 'promoCoffee' | 'sortOrder'>>) =>
     api.patch<AdminCategory>(`/admin/catalog/categories/${id}`, dto),
   priceTypes: () => api.get<PriceType[]>('/admin/catalog/price-types'),
@@ -430,7 +437,7 @@ export const Admin = {
       configured: boolean;
       message?: string;
       check?: { ok: boolean; message: string };
-      catalog?: { goods: number; created: number; hidden: number; withoutOneCCode: string[] } | string | null;
+      catalog?: { goods: number; created?: number; hidden?: number; linkedNow?: number; withoutOneCCode: string[] } | string | null;
       docs?: { sent: number; failed: number; waiting: number; error?: string };
     }>('/admin/onec/sync'),
   invoices: (date: string) => api.get<Invoice[]>(`/invoices${qs({ date })}`),

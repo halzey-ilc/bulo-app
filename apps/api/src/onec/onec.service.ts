@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { OneCDocStatus, OneCDocType } from '@prisma/client';
 import { isIsoDate } from '../common/dates';
 import { ExcelService, ExcelSheet } from '../common/excel.service';
@@ -225,6 +225,48 @@ export class OneCService {
     });
     await this.log('OUT', doc.type, ok, 1, ok ? `№${number ?? '—'}` : error);
     return updated;
+  }
+
+  // ---------- сопоставление товаров с 1С ----------
+
+  /** Товары BULO и справочник товаров 1С — для экрана «Товары ↔ 1С». */
+  async productMap() {
+    const [products, goods] = await Promise.all([
+      this.prisma.product.findMany({
+        where: { visible: true },
+        select: { id: true, name: true, unit: true, oneCId: true, category: { select: { name: true, section: true } } },
+        orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
+      }),
+      this.prisma.oneCProduct.findMany({ orderBy: [{ category: 'asc' }, { title: 'asc' }] }),
+    ]);
+    const title = new Map(goods.map((g) => [g.oneCId, g.title]));
+    return {
+      products: products.map((p) => ({
+        id: p.id,
+        name: p.name,
+        unit: p.unit,
+        category: p.category.name,
+        cafe: p.category.section !== null,
+        oneCId: p.oneCId && !p.oneCId.startsWith('demo-') ? p.oneCId : null,
+        oneCTitle: p.oneCId ? (title.get(p.oneCId) ?? null) : null,
+      })),
+      goods: goods.map((g) => ({ oneCId: g.oneCId, title: g.title, category: g.category, measure: g.measure, price: g.price == null ? null : Number(g.price) })),
+    };
+  }
+
+  /** Привязать товар BULO к товару 1С (или отвязать). Один товар 1С — одному товару BULO. */
+  async linkProduct(productId: string, oneCId: string | null) {
+    const product = await this.prisma.product.findUnique({ where: { id: productId } });
+    if (!product) throw new NotFoundException('Товар не найден');
+    if (oneCId) {
+      const good = await this.prisma.oneCProduct.findUnique({ where: { oneCId } });
+      if (!good) throw new NotFoundException('Товара нет в выгрузке 1С — синхронизируйте каталог');
+      const other = await this.prisma.product.findFirst({ where: { oneCId, id: { not: productId } } });
+      if (other) throw new BadRequestException(`Этот товар 1С уже привязан к «${other.name}» — сначала отвяжите его`);
+    }
+    await this.prisma.product.update({ where: { id: productId }, data: { oneCId } });
+    await this.log('IN', 'product-link', true, 1, `${product.name} → ${oneCId ?? 'отвязан'}`);
+    return { ok: true };
   }
 
   // ---------- для веб-панели ----------

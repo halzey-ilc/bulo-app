@@ -97,7 +97,15 @@
       "typedRoutes": false
     },
     "extra": {
-      "eas": {}
-    }
+      "eas": {
+        "projectId": "bc8ccc6a-1ac7-44b6-ac4b-8b8ab32df6a6"
+      },
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      }
+    },
+    "owner": "tim12314141"
   }
 }

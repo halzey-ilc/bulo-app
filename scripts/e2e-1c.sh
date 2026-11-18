@@ -34,6 +34,7 @@ for i in $(seq 1 60); do
 done
 
 BULO_API=http://localhost:4001/api ADMIN_PASSWORD=$ADMIN_PASSWORD node "$ROOT/scripts/e2e-1c.mjs" || {
-  echo; echo "--- последние строки API:"; tail -20 "$LOGS/api.log"; exit 1;
+  mkdir -p /mnt/c/Users/user/Desktop/BULO/e2e-logs && cp "$LOGS"/*.log /mnt/c/Users/user/Desktop/BULO/e2e-logs/ 2>/dev/null
+  echo; echo "--- ошибки API:"; grep -iE "error|warn|1C" "$LOGS/api.log" | tail -15; exit 1;
 }
 echo; echo "--- что получила «1С»:"; grep -E 'POST|PATCH|чек' "$LOGS/yaros.log" || true

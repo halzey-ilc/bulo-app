@@ -43,10 +43,10 @@ async function main() {
   ok(typeof s1.catalog === 'object' && s1.catalog?.goods === 155, 'все товары постранично', `${s1.catalog?.goods ?? s1.catalog}`);
   console.log('  каталог из 1С:', JSON.stringify(s1.catalog).slice(0, 400));
   const products = await call('GET', '/catalog/products', { token: partner });
-  const p = products.find((x) => x.name === 'Синнабон шоколадный');
+  const p = products.find((x) => x.name === 'Синнабон с фисташкой');
   if (!p) {
     const adm = await call('GET', '/admin/catalog/products', { token: admin }).catch((e) => e.message);
-    const twin = Array.isArray(adm) ? adm.find((x) => x.name === 'Синнабон шоколадный') : null;
+    const twin = Array.isArray(adm) ? adm.find((x) => x.name === 'Синнабон с фисташкой') : null;
     console.log('  партнёр видит товаров:', products.length, '| у админа этот товар:', twin ? JSON.stringify({ visible: twin.visible, category: twin.category?.name, catVisible: twin.category?.visible, prices: twin.prices }) : 'нет', Array.isArray(adm) ? '' : adm);
   }
   ok(p && p.price > 0, 'товар из 1С виден партнёру с ценой', p ? `${p.price} сом` : 'не найден');

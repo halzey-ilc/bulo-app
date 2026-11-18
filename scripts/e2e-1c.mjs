@@ -107,9 +107,11 @@ async function main() {
     ok(!!o3.reservedAt, 'заказ до отсечки сразу резервирует товар');
     let blocked = false;
     try {
-      await call('POST', '/orders', { token: partner, body: { deliveryDate: rules.earliestDeliveryDate, items: [{ productId: p.id, qty: mult }], comment: 'опоздал' } });
+      // не меньше минимальной суммы и не тот же состав (иначе сработает защита от двойного нажатия) — отказать должен остаток
+      await call('POST', '/orders', { token: partner, body: { deliveryDate: rules.earliestDeliveryDate, items: [{ productId: p.id, qty: qty + mult }], comment: 'опоздал' } });
     } catch (e) {
       blocked = /Не хватает|закончился/.test(e.message);
+      if (!blocked) console.log('  ответ сервера:', e.message);
     }
     ok(blocked, 'опоздавший не может заказать сверх выпуска');
     const cat = await call('GET', `/catalog/products?date=${rules.earliestDeliveryDate}`, { token: partner });

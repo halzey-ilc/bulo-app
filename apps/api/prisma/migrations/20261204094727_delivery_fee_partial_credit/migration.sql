@@ -1,0 +1,8 @@
+-- AlterTable
+ALTER TABLE "Order" ADD COLUMN     "deliveryFee" DECIMAL(12,2) NOT NULL DEFAULT 0,
+ADD COLUMN     "freeDelivery" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN     "paidAmount" DECIMAL(12,2) NOT NULL DEFAULT 0;
+
+-- AlterTable
+ALTER TABLE "Settings" ADD COLUMN     "deliveryFee" DECIMAL(12,2) NOT NULL DEFAULT 250,
+ADD COLUMN     "freeDeliveryFrom" DECIMAL(12,2) NOT NULL DEFAULT 3000;

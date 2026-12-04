@@ -129,6 +129,12 @@ export default function Profile() {
           <>
             <Divider inset={64} />
             <Row icon="pin" title="Адреса доставки" onPress={() => router.push('/addresses')} />
+            {!!user.partnerId && (
+              <>
+                <Divider inset={64} />
+                <Row icon="chart" title="Финансы и аналитика" subtitle="Долг, оплаты, покупки по месяцам" onPress={() => router.push('/finance')} />
+              </>
+            )}
           </>
         )}
         {isBuyer && (

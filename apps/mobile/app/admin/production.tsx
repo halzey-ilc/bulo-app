@@ -11,6 +11,8 @@ import { addDaysIso, dateLong, dayLabel, money, plural, todayIso } from '../../s
 import { useLoad } from '../../src/lib/useLoad';
 import { usePersona } from '../../src/store/auth';
 import { confirmDialog, toast } from '../../src/store/ui';
+import { invoiceHtml, printDocs, sheetHtml } from '../../src/lib/print';
+import { errorMessage } from '../../src/api';
 import { colors, fonts, radius, space } from '../../src/theme';
 
 /** Сводная накладная для офиса: что печь на дату, сформировать лист, накладные на отгрузку. */
@@ -36,6 +38,16 @@ export default function ProductionScreen() {
         router.push(`/sheet/${sheet.id}`);
       },
     });
+
+  const printSheets = async () => {
+    try {
+      const all = await Promise.all((s?.sheets ?? []).map((sh) => Production.sheet(sh.id)));
+      printDocs(`Сводные накладные ${date}`, all.map(sheetHtml));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    }
+  };
+  const printInvoices = () => printDocs(`Накладные на отгрузку ${date}`, (inv.data ?? []).map(invoiceHtml));
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -79,6 +91,7 @@ export default function ProductionScreen() {
                 {s.sheets.map((sh) => (
                   <ActionItem key={sh.id} icon="doc" tone="yellow" title={`Сводная №${sh.number}${sh.isSupplement ? ' · дополнение' : ''}`} subtitle={`${sh.ordersCount} ${plural(sh.ordersCount, 'заказ', 'заказа', 'заказов')}`} onPress={() => router.push(`/sheet/${sh.id}`)} />
                 ))}
+                <Button title={s.sheets.length > 1 ? `Распечатать все сводные (${s.sheets.length})` : 'Распечатать сводную'} icon="doc" kind="secondary" onPress={printSheets} />
               </View>
             )}
           </>
@@ -93,6 +106,10 @@ export default function ProductionScreen() {
             icon="truck"
             disabled={inv.data?.length === 0}
           />
+          {!!inv.data?.length && <Button title={`Распечатать накладные на отгрузку (${inv.data.length})`} icon="truck" onPress={printInvoices} />}
+          <T v="small" color={colors.textMuted}>
+            Каждая накладная — на отдельном листе A4, с подписями. В окне печати выберите принтер или «Сохранить как PDF».
+          </T>
         </View>
       </Screen>
     </View>

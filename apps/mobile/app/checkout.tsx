@@ -1,8 +1,8 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import { Addresses, errorMessage, Orders, PaymentMethod, PickupSlot } from '../src/api';
-import { BranchChip, PaymentPicker, PickupPicker, usePromoPreview } from '../src/components/cafe';
+import { Addresses, errorMessage, Orders, PartnerDebt, PaymentMethod, PickupSlot } from '../src/api';
+import { BranchChip, PARTNER_METHODS, PaymentPicker, PickupPicker, usePromoPreview } from '../src/components/cafe';
 import { useBranch, useIsCafe } from '../src/lib/branch';
 import { invalidate } from '../src/lib/cache';
 import { returnAfterLogin } from '../src/lib/session';
@@ -73,7 +73,7 @@ function CafeCheckout() {
       invalidateOrders();
       invalidate('loyalty:');
       setCached(Q.order(order.id).key, order);
-      router.replace({ pathname: '/order-success', params: { id: order.id, number: String(order.number), date: order.deliveryDate, cafe: '1', time: slot.time } });
+      router.replace({ pathname: pay === 'QR' ? '/pay/[id]' : '/order-success', params: { id: order.id, number: String(order.number), date: order.deliveryDate, cafe: '1', time: slot.time, method: pay } });
       setTimeout(() => clear(), 400);
     } catch (e) {
       setError(errorMessage(e));
@@ -239,11 +239,16 @@ function PartnerCheckout() {
   const [comment, setComment] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('QR');
   const [submitting, setSubmitting] = useState(false);
-  const partnerMethods: PaymentMethod[] = [
-    ...(rules.data?.payment?.qr !== false ? (['QR'] as const) : []),
-    'BANK',
-    'CASH',
-  ];
+  // без настроенного QR — только наличные, кредит и счёт
+  const partnerMethods: PaymentMethod[] = PARTNER_METHODS.filter((m) => rules.data?.payment?.qr !== false || m !== 'QR');
+  const pay = partnerMethods.includes(method) ? method : 'CASH';
+  // долг по прошлым заказам — показываем перед оформлением
+  const [debt, setDebt] = useState<PartnerDebt | null>(null);
+  useEffect(() => {
+    Orders.debt()
+      .then(setDebt)
+      .catch(() => setDebt(null));
+  }, []);
   const placed = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -259,8 +264,14 @@ function PartnerCheckout() {
   const recents = addresses.data ?? [];
   const chosen = recents.find((a) => a.id === addressId) ?? null;
 
-  const total = cartTotal(lines);
+  const itemsTotal = cartTotal(lines);
   const minSum = rules.data?.minOrderSum ?? 0;
+  // доставка: до 3000 сом — платная (250), от 3000 — бесплатная; менеджер может сделать бесплатной сам
+  const fee = rules.data?.delivery?.fee ?? 0;
+  const freeFrom = rules.data?.delivery?.freeFrom ?? 0;
+  const freeDelivery = !(fee > 0) || (freeFrom > 0 && itemsTotal >= freeFrom);
+  const deliveryFee = freeDelivery ? 0 : fee;
+  const total = itemsTotal + deliveryFee;
 
   const onPicked = async (p: PickedAddress) => {
     try {
@@ -298,7 +309,7 @@ function PartnerCheckout() {
       const order = await Orders.create({
         deliveryDate: date,
         addressId,
-        paymentMethod: partnerMethods.includes(method) ? method : 'BANK',
+        paymentMethod: pay,
         comment: comment.trim() || undefined,
         items: lines.map((l) => ({ productId: l.productId, qty: l.qty })),
       });
@@ -306,7 +317,8 @@ function PartnerCheckout() {
       hapticSuccess();
       invalidateOrders();
       setCached(Q.order(order.id).key, order);
-      router.replace({ pathname: '/order-success', params: { id: order.id, number: String(order.number), date: order.deliveryDate } });
+      // QR — сразу на оплату; наличные и кредит — ждут одобрения менеджера
+      router.replace({ pathname: pay === 'QR' && !order.late ? '/pay/[id]' : '/order-success', params: { id: order.id, number: String(order.number), date: order.deliveryDate, method: pay } });
       // Корзину чистим после перехода — без мелькания «пустой корзины».
       setTimeout(() => {
         clear();
@@ -374,7 +386,10 @@ function PartnerCheckout() {
                 <View style={styles.hint}>
                   <Icon name="calendar" size={18} color={colors.cambodia} />
                   <T v="small" style={{ flex: 1, fontFamily: fonts.semibold }}>
-                    {/^[0-9]/.test(dayLabel(date)) ? dateLong(date) : `${dayLabel(date)}, ${dateLong(date)}`}. Заказ на завтра принимаем до {rules.data?.cutoffTime}.
+                    {/^[0-9]/.test(dayLabel(date)) ? dateLong(date) : `${dayLabel(date)}, ${dateLong(date)}`}.{' '}
+                    {cutoff.open
+                      ? `Товар зарезервируется сразу. Оплатите до ${rules.data?.paymentDeadline ?? '21:00'}, иначе резерв снимется.`
+                      : `Сейчас после ${rules.data?.cutoffTime}: заказ примет менеджер, и только тогда товар зарезервируется.`}
                   </T>
                 </View>
               )}
@@ -447,12 +462,52 @@ function PartnerCheckout() {
         {/* Оплата */}
         <View style={{ gap: space.md }}>
           <Step n={3} title="Как оплатите" />
-          <PaymentPicker value={partnerMethods.includes(method) ? method : 'BANK'} onChange={setMethod} methods={partnerMethods} />
+          <PaymentPicker value={pay} onChange={setMethod} methods={partnerMethods} />
+          {!!debt && debt.total > 0 && (
+            <View style={[styles.hint, { backgroundColor: colors.dangerSoft }]}>
+              <Icon name="info" size={18} color={colors.danger} />
+              <T v="small" color={colors.danger} style={{ flex: 1, fontFamily: fonts.semibold }}>
+                Долг по прошлым заказам: {money(debt.total)} ({debt.orders.map((d) => `№${d.number}`).join(', ')}). Его можно отдать курьеру вместе с этим заказом.
+              </T>
+            </View>
+          )}
         </View>
+
+        {/* Доставка */}
+        {fee > 0 && (
+          <View style={{ gap: space.md }}>
+            <Step n={4} title="Доставка" />
+            <View style={{ flexDirection: 'row', gap: space.sm }}>
+              <View style={[styles.deliveryOpt, !freeDelivery && styles.deliveryOptActive]}>
+                <Icon name="truck" size={20} color={!freeDelivery ? colors.white : colors.textMuted} />
+                <T v="bodyStrong" color={!freeDelivery ? colors.white : colors.textMuted}>
+                  Платная
+                </T>
+                <T v="caption" color={!freeDelivery ? 'rgba(255,255,255,0.85)' : colors.textSoft} center>
+                  {money(fee)} · заказ до {money(freeFrom)}
+                </T>
+              </View>
+              <View style={[styles.deliveryOpt, freeDelivery && styles.deliveryOptActive]}>
+                <Icon name="gift" size={20} color={freeDelivery ? colors.white : colors.textMuted} />
+                <T v="bodyStrong" color={freeDelivery ? colors.white : colors.textMuted}>
+                  Бесплатная
+                </T>
+                <T v="caption" color={freeDelivery ? 'rgba(255,255,255,0.85)' : colors.textSoft} center>
+                  от {money(freeFrom)}
+                </T>
+              </View>
+            </View>
+            {!freeDelivery && (
+              <T v="small" color={colors.textMuted}>
+                Добавьте товаров ещё на {money(freeFrom - itemsTotal)} — и доставка будет бесплатной.
+              </T>
+            )}
+          </View>
+        )}
 
         {/* Комментарий */}
         <View style={{ gap: space.md }}>
-          <Step n={4} title="Пожелания" />
+          <Step n={fee > 0 ? 5 : 4} title="Пожелания" />
           <Field multiline placeholder="Например: привезти до 8:00, вход со двора" value={comment} onChangeText={setComment} maxLength={1000} />
         </View>
 
@@ -477,13 +532,23 @@ function PartnerCheckout() {
             </View>
           ))}
           <Divider />
+          {fee > 0 && (
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <T v="body" color={colors.textSoft}>
+                Доставка
+              </T>
+              <T v="bodyStrong" color={deliveryFee ? colors.text : colors.success}>
+                {deliveryFee ? money(deliveryFee) : 'бесплатно'}
+              </T>
+            </View>
+          )}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <T v="h3">Итого</T>
             <T v="h3" color={colors.mango}>
               {money(total)}
             </T>
           </View>
-          {minSum > total && (
+          {minSum > itemsTotal && (
             <T v="small" color={colors.danger}>
               Минимальная сумма заказа — {money(minSum)}
             </T>
@@ -493,9 +558,13 @@ function PartnerCheckout() {
         <View style={[styles.hint, { backgroundColor: colors.iceCube }]}>
           <Icon name="card" size={18} color={colors.blueberry} />
           <T v="small" color={colors.blueberry} style={{ flex: 1, fontFamily: fonts.semibold }}>
-            {method === 'CASH'
+            {pay === 'CASH'
               ? 'Менеджер подтвердит заказ — и он уйдёт в цех. Оплата наличными курьеру.'
-              : 'После оформления покажем, как оплатить. Как только оплата придёт, менеджер подтвердит заказ — и он уйдёт в цех.'}
+              : pay === 'CREDIT'
+                ? 'Менеджер подтвердит заказ — и он уйдёт в цех. Сумма запишется в ваш долг.'
+                : pay === 'PARTIAL'
+                  ? 'После оформления покажем QR — оплатите часть и отправьте чек. Остаток запишется в ваш долг.'
+                  : 'После оформления покажем, как оплатить. Как только оплата придёт, менеджер подтвердит заказ — и он уйдёт в цех.'}
           </T>
         </View>
       </Screen>
@@ -547,6 +616,18 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   dateChipActive: { backgroundColor: colors.mango, borderColor: colors.mango },
+  deliveryOpt: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: space.md,
+    paddingHorizontal: space.sm,
+    borderRadius: radius.lg,
+    backgroundColor: colors.white,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+  },
+  deliveryOptActive: { backgroundColor: colors.mango, borderColor: colors.mango },
   hint: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Location from 'expo-location';
-import { Courier } from '../api';
+import { sendFix, startBackgroundTracking, stopBackgroundTracking } from './courierBackground';
+import { confirmDialog } from '../store/ui';
 
 /** off — доступ есть, но геолокация выключена в самом телефоне. */
 export type GeoPermission = 'unknown' | 'granted' | 'denied' | 'blocked' | 'off';
@@ -16,6 +17,9 @@ export interface LiveFix {
 }
 
 const SEND_EVERY = 10_000;
+
+/** Объяснение перед системным запросом «Разрешить всегда» показываем один раз за запуск. */
+let backgroundExplained = false;
 
 /** Спросить доступ к геопозиции (только «пока приложение открыто»). */
 export async function askLocation(): Promise<GeoPermission> {
@@ -44,12 +48,15 @@ export async function currentPoint(): Promise<{ lat: number; lng: number } | nul
 }
 
 /**
- * Курьер на линии: следим за геопозицией и раз в ~10 секунд отправляем её на сервер,
- * пока приложение открыто. Сход с линии — слежение останавливается, в фоне точки не отправляются.
+ * Курьер на линии: следим за геопозицией для карты и раз в ~10 секунд отправляем её на сервер.
+ * Если курьер разрешил геопозицию «всегда», точки идут и в фоне (courierBackground.ts),
+ * иначе — только пока приложение открыто. Сход с линии останавливает и фоновую передачу.
  */
 export function useCourierTracking(active: boolean) {
   const [permission, setPermission] = useState<GeoPermission>('unknown');
   const [fix, setFix] = useState<LiveFix | null>(null);
+  /** on — точки уходят и при заблокированном экране; foreground — только пока приложение открыто */
+  const [background, setBackground] = useState<'unknown' | 'on' | 'foreground'>('unknown');
   const latest = useRef<LiveFix | null>(null);
   const sentAt = useRef<number>(0);
   const [attempt, setAttempt] = useState(0);
@@ -58,21 +65,10 @@ export function useCourierTracking(active: boolean) {
 
   const send = useCallback(async () => {
     const f = latest.current;
-    // в фоне не шлём: доступ к геопозиции у нас только «пока приложение открыто»
+    // в фоне точки шлёт фоновая задача; отсюда — только пока приложение открыто
     if (!f || f.at <= sentAt.current || AppState.currentState !== 'active') return;
     sentAt.current = f.at;
-    try {
-      await Courier.location({
-        lat: f.lat,
-        lng: f.lng,
-        ...(f.accuracy != null ? { accuracy: Math.round(f.accuracy) } : {}),
-        ...(f.heading != null && f.heading >= 0 ? { heading: f.heading } : {}),
-        ...(f.speed != null && f.speed >= 0 ? { speed: f.speed } : {}),
-      });
-    } catch {
-      // нет связи — отправим следующую точку
-      sentAt.current = 0;
-    }
+    if (!(await sendFix(f, true).catch(() => false))) sentAt.current = 0;
   }, []);
 
   useEffect(() => {
@@ -128,6 +124,26 @@ export function useCourierTracking(active: boolean) {
         return;
       }
       timer = setInterval(() => void send(), SEND_EVERY);
+      // фон: сначала объясняем, зачем «Разрешить всегда», потом системный запрос
+      const bg = await Location.getBackgroundPermissionsAsync().catch(() => null);
+      if (cancelled) return;
+      if (bg?.granted || backgroundExplained || !bg?.canAskAgain) {
+        setBackground(await startBackgroundTracking());
+      } else {
+        backgroundExplained = true;
+        confirmDialog({
+          title: 'Чтобы вас видели на карте всё время',
+          message:
+            'Разрешите доступ к геопозиции «Всегда» (на Android — «Разрешить в любом режиме»). ' +
+            'Тогда получатели видят вас, даже когда экран заблокирован или вы в навигаторе.',
+          confirmText: 'Разрешить',
+          cancelText: 'Не сейчас',
+          onConfirm: async () => {
+            if (!cancelled) setBackground(await startBackgroundTracking());
+          },
+        });
+        setBackground('foreground');
+      }
     })();
     return () => {
       cancelled = true;
@@ -136,6 +152,20 @@ export function useCourierTracking(active: boolean) {
       sentAt.current = 0;
     };
   }, [active, send, attempt]);
+
+  // сход с линии — останавливаем и фоновую передачу (а уход с экрана её не останавливает)
+  useEffect(() => {
+    if (!active) {
+      void stopBackgroundTracking();
+      setBackground('unknown');
+    }
+  }, [active]);
+
+  const enableBackground = useCallback(async () => {
+    const r = await startBackgroundTracking();
+    setBackground(r);
+    return r;
+  }, []);
 
   const retry = useCallback(async () => {
     const p = await askLocation();
@@ -151,5 +181,5 @@ export function useCourierTracking(active: boolean) {
     await send();
   }, [send]);
 
-  return { permission, fix, retry, flush };
+  return { permission, fix, retry, flush, background, enableBackground };
 }

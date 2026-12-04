@@ -14,6 +14,8 @@ import {
 import { Prisma } from '@prisma/client';
 import { fromDbDate } from '../common/dates';
 
+const PAYMENT_METHOD_LIST = ['QR', 'PARTIAL', 'CASH', 'CREDIT', 'BANK'];
+
 export class OrderItemInput {
   @IsString()
   productId: string;
@@ -44,10 +46,10 @@ export class CreateOrderDto {
   @MaxLength(1000)
   comment?: string;
 
-  /** QR | BANK | CASH */
+  /** QR | PARTIAL | CASH | CREDIT | BANK */
   @IsOptional()
-  @IsIn(['QR', 'BANK', 'CASH'])
-  paymentMethod?: 'QR' | 'BANK' | 'CASH';
+  @IsIn(PAYMENT_METHOD_LIST)
+  paymentMethod?: 'QR' | 'PARTIAL' | 'CASH' | 'CREDIT' | 'BANK';
 
   /** Гость кофейни: филиал и время самовывоза (ISO) */
   @IsOptional()
@@ -62,13 +64,19 @@ export class CreateOrderDto {
 export class ConfirmDto {
   /** Можно уточнить способ оплаты при подтверждении */
   @IsOptional()
-  @IsIn(['QR', 'BANK', 'CASH'])
-  paymentMethod?: 'QR' | 'BANK' | 'CASH';
+  @IsIn(PAYMENT_METHOD_LIST)
+  paymentMethod?: 'QR' | 'PARTIAL' | 'CASH' | 'CREDIT' | 'BANK';
 
   /** Наличные: деньги уже получены (иначе — получим при выдаче или доставке) */
   @IsOptional()
   @IsBoolean()
   paid?: boolean;
+
+  /** Частичная оплата: сколько уже пришло (остаток — в долг партнёра) */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  amount?: number;
 
   @IsOptional()
   @IsString()
@@ -111,12 +119,41 @@ export class StatusDto {
   cashReceived?: boolean;
 }
 
+export class PaymentMethodDto {
+  @IsIn(PAYMENT_METHOD_LIST)
+  paymentMethod: 'QR' | 'PARTIAL' | 'CASH' | 'CREDIT' | 'BANK';
+}
+
+export class FreeDeliveryDto {
+  @IsBoolean()
+  free: boolean;
+}
+
+/** Нехватка в цеху: уменьшить позицию (0 — убрать). */
+export class ShortageDto {
+  @IsString() productId: string;
+  @IsNumber() @Min(0) qty: number;
+  @IsOptional() @IsString() @MaxLength(300) reason?: string;
+}
+
+export class RejectPaymentDto {
+  @IsString()
+  @MaxLength(300)
+  reason: string;
+}
+
 export class PaymentDto {
   /** Способ оплаты: пока свободный текст, способ ещё выбирается */
   @IsOptional()
   @IsString()
   @MaxLength(60)
   paymentMethod?: string;
+
+  /** Пришла только часть: сумма. Без неё — заказ оплачен полностью. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  amount?: number;
 
   @IsOptional()
   @IsString()
@@ -151,6 +188,8 @@ export function serializeOrder(o: FullOrder) {
     deliveryDate: fromDbDate(o.deliveryDate),
     total: Number(o.total),
     discount: Number(o.discount),
+    deliveryFee: Number(o.deliveryFee),
+    paidAmount: Number(o.paidAmount),
     items: o.items.map((i) => ({
       id: i.id,
       productId: i.productId,

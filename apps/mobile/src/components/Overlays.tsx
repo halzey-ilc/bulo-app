@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
+  Dimensions,
   Easing,
   KeyboardAvoidingView,
   Modal,
@@ -10,6 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
+import { useKeyboardTop } from '../lib/keyboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { errorMessage } from '../api';
 import { useUi } from '../store/ui';
@@ -149,6 +151,8 @@ export function DialogHost() {
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // Android: диалог с полем ввода поднимается над клавиатурой
+  const kbTop = useKeyboardTop();
 
   useEffect(() => {
     setValue(d?.input?.initial ?? '');
@@ -173,7 +177,7 @@ export function DialogHost() {
   };
   return (
     <Modal transparent animationType="fade" visible onRequestClose={close} statusBarTranslucent>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.backdrop}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.backdrop, kbTop != null && { paddingBottom: Dimensions.get('screen').height - kbTop }]}>
         <Pressable style={StyleSheet.absoluteFill} onPress={busy ? undefined : close} />
         <View style={styles.dialog}>
           <T v="h2">{d.title}</T>

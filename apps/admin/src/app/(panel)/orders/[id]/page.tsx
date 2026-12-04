@@ -32,6 +32,14 @@ import { useLoad } from '@/lib/hooks';
 import { ACTION_LABELS, NEGATIVE } from '@/lib/orders';
 import type { Order, Product } from '@/lib/types';
 
+const PAY_LABELS: Record<string, string> = {
+  QR: 'QR-код (с суммой)',
+  PARTIAL: 'Частичная оплата',
+  CASH: 'Наличные',
+  CREDIT: 'В кредит',
+  BANK: 'Расчётный счёт',
+};
+
 interface EditLine {
   productId: string;
   name: string;
@@ -297,11 +305,23 @@ export default function OrderPage() {
               <Row label="Сумма">
                 <b>{fmtMoney(order.total)}</b>
               </Row>
-              <Row label="Оплачен">{order.paidAt ? fmtDateTime(order.paidAt) : <span className="font-semibold text-coffee">ещё нет</span>}</Row>
-              <Row label="Способ">{order.paymentMethod || '—'}</Row>
+              {order.channel === 'PARTNER' && (
+                <Row label="Доставка">{order.deliveryFee ? fmtMoney(order.deliveryFee) : 'бесплатно'}</Row>
+              )}
+              <Row label="Оплачен">
+                {order.paidAt ? (
+                  fmtDateTime(order.paidAt)
+                ) : order.paidAmount ? (
+                  <span className="font-semibold text-coffee">частично: {fmtMoney(order.paidAmount)}</span>
+                ) : (
+                  <span className="font-semibold text-coffee">ещё нет</span>
+                )}
+              </Row>
+              <Row label="Способ">{PAY_LABELS[order.paymentMethod ?? ''] ?? order.paymentMethod ?? '—'}</Row>
             </dl>
             <Note tone="yellow" icon={<Info className="h-4 w-4" />} className="mt-4 text-xs">
-              Способ оплаты уточняется — пока указывается свободным текстом.
+              Частичная оплата и «в кредит»: неоплаченный остаток — долг партнёра. Доставка 250 сом до 3000 сом, бесплатно от 3000 или по
+              решению менеджера (в приложении).
             </Note>
           </Card>
         </div>

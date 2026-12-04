@@ -6,6 +6,9 @@ import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { api, API_URL, ApiError, getToken, request } from './client';
+import { uploadImage, type PickedImage } from './upload';
+
+export { uploadImage, type PickedImage };
 import type { Order, User } from './types';
 import type { OrderStatus, PartnerStatus, Role } from '../shared';
 
@@ -113,6 +116,26 @@ export interface PartnerDetail extends AdminPartner {
   counterparty: Counterparty | null;
 }
 
+export interface ProductMap {
+  products: { id: string; name: string; unit: string; category: string; cafe: boolean; oneCId: string | null; oneCTitle: string | null }[];
+  goods: { oneCId: string; title: string; category: string | null; measure: string | null; price: number | null }[];
+}
+
+export interface CourierLive {
+  id: string;
+  name: string;
+  phone: string | null;
+  onShift: boolean;
+  live: boolean;
+  position: { lat: number; lng: number; heading: number | null; speed: number | null; at: string; ageSec: number | null } | null;
+  orders: { id: string; number: number; partner: string; address: string; point: { lat: number; lng: number } | null; arrivedAt: string | null; shippedAt: string | null }[];
+}
+
+export interface CouriersOverview {
+  bakery: { lat: number; lng: number };
+  couriers: CourierLive[];
+}
+
 export interface AdminCategory {
   id: string;
   name: string;
@@ -153,7 +176,11 @@ export interface AdminProduct {
 
 export interface Settings {
   cutoffTime: string;
+  /** неоплаченный резерв партнёра на завтра снимается в это время */
+  paymentDeadline?: string;
   minOrderSum: number;
+  deliveryFee?: number;
+  freeDeliveryFrom?: number;
   companyName: string;
   phone: string | null;
   email: string | null;
@@ -164,6 +191,10 @@ export interface Settings {
   telegram: string | null;
   qrPayload?: string | null;
   qrWithAmount?: boolean;
+  /** Ограничивать заказы партнёров выпуском цеха */
+  partnerStockLimit?: boolean;
+  /** Накладная в цех сама после отсечки */
+  autoSheet?: boolean;
   bankName?: string | null;
   bankRecipient?: string | null;
   bankAccount?: string | null;
@@ -273,10 +304,12 @@ export interface OneCStatus {
   lastOut: SyncLog | null;
   apiKeyConfigured?: boolean;
   pushConfigured?: boolean;
+  infosystemConfigured?: boolean;
+  cafeToOneC?: boolean;
   stockItems?: number;
 }
 
-export type OneCDocType = 'CUSTOMER_ORDER' | 'PRODUCTION' | 'SALE' | 'CANCEL';
+export type OneCDocType = 'CUSTOMER_ORDER' | 'PRODUCTION' | 'SALE' | 'CANCEL' | 'OUTPUT';
 export type OneCDocStatus = 'PENDING' | 'SENT' | 'ERROR';
 
 export interface OneCDoc {
@@ -369,6 +402,11 @@ export const Admin = {
 
   products: () => api.get<AdminProduct[]>('/admin/catalog/products'),
   categories: () => api.get<AdminCategory[]>('/admin/catalog/categories'),
+  couriers: () => api.get<CouriersOverview>('/courier/overview'),
+  productMap: () => api.get<ProductMap>('/admin/onec/product-map'),
+  linkProduct: (productId: string, oneCId: string | null) => api.post<{ ok: boolean }>('/admin/onec/product-map', { productId, oneCId }),
+  updateCategory: (id: string, dto: Partial<Pick<AdminCategory, 'name' | 'visible' | 'promoCoffee' | 'sortOrder'>>) =>
+    api.patch<AdminCategory>(`/admin/catalog/categories/${id}`, dto),
   priceTypes: () => api.get<PriceType[]>('/admin/catalog/price-types'),
   updateProduct: (id: string, dto: Partial<Pick<AdminProduct, 'name' | 'description' | 'composition' | 'weight' | 'shelfLife' | 'unit' | 'multiplicity' | 'visible' | 'isNew' | 'categoryId'>>) =>
     api.patch<AdminProduct>(`/admin/catalog/products/${id}`, dto),
@@ -403,7 +441,14 @@ export const Admin = {
   /** Подтвердить заказ после оплаты (дальше цех и 1С). paid — для наличных, если деньги уже на руках. */
   confirmOrder: (id: string, dto: { paymentMethod?: 'QR' | 'BANK' | 'CASH'; paid?: boolean; comment?: string } = {}) =>
     api.post<OfficeOrder>(`/orders/${id}/confirm`, dto),
-  onecSync: () => api.post<{ configured: boolean; message?: string; docs?: { sent: number; failed: number } }>('/admin/onec/sync'),
+  onecSync: () =>
+    api.post<{
+      configured: boolean;
+      message?: string;
+      check?: { ok: boolean; message: string };
+      catalog?: { goods: number; created?: number; hidden?: number; linkedNow?: number; withoutOneCCode: string[] } | string | null;
+      docs?: { sent: number; failed: number; waiting: number; error?: string };
+    }>('/admin/onec/sync'),
   invoices: (date: string) => api.get<Invoice[]>(`/invoices${qs({ date })}`),
 
   onecStatus: () => api.get<OneCStatus>('/admin/onec/status'),
@@ -501,64 +546,9 @@ export async function shareFile({ path, filename }: { path: string; filename: st
   }
 }
 
-export interface PickedImage {
-  uri: string;
-  mimeType?: string | null;
-  fileName?: string | null;
-  /** В вебе ImagePicker отдаёт File */
-  file?: Blob | null;
-}
-
 /** Загрузка фото товара с прогрессом (XHR — единственный способ получить прогресс отправки и в вебе, и на телефоне). */
 export function uploadProductPhoto(productId: string, img: PickedImage, onProgress?: (p: number) => void): Promise<AdminProduct> {
   return uploadImage(`/admin/catalog/products/${productId}/photo`, img, {}, onProgress);
-}
-
-/** Отправка картинки (multipart, поле file) и дополнительных полей формы. */
-export function uploadImage<T>(path: string, img: PickedImage, fields: Record<string, string> = {}, onProgress?: (p: number) => void): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const form = new FormData();
-    const type = img.mimeType || (img.uri.endsWith('.png') ? 'image/png' : 'image/jpeg');
-    const ext = type.includes('png') ? 'png' : type.includes('webp') ? 'webp' : 'jpg';
-    const name = img.fileName || `photo.${ext}`;
-    for (const [k, v] of Object.entries(fields)) form.append(k, v);
-    if (Platform.OS === 'web') {
-      const finish = (blob: Blob) => {
-        form.append('file', blob, name);
-        send();
-      };
-      if (img.file) finish(img.file);
-      else
-        fetch(img.uri)
-          .then((r) => r.blob())
-          .then(finish)
-          .catch(() => reject(new ApiError('Не удалось прочитать фото', 0)));
-    } else {
-      form.append('file', { uri: img.uri, name, type } as unknown as Blob);
-      send();
-    }
-
-    function send() {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', `${API_URL}${path}`);
-      const token = getToken();
-      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-      xhr.setRequestHeader('Accept', 'application/json');
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) onProgress?.(e.loaded / e.total);
-      };
-      xhr.onload = () => {
-        let body: any = null;
-        try {
-          body = JSON.parse(xhr.responseText);
-        } catch {}
-        if (xhr.status >= 200 && xhr.status < 300) resolve(body as T);
-        else reject(new ApiError(typeof body?.message === 'string' ? body.message : 'Не удалось загрузить фото', xhr.status));
-      };
-      xhr.onerror = () => reject(new ApiError('Нет связи с сервером. Проверьте интернет', 0));
-      xhr.send(form);
-    }
-  });
 }
 
 /** Ссылка на фото: сервер может отдать localhost — на телефоне подменяем на адрес API. */

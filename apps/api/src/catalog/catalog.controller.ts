@@ -28,13 +28,14 @@ export class CatalogController {
     @Query('search') search?: string,
     @Query('isNew') isNew?: string,
     @Query('branchId') branchId?: string,
+    @Query('date') date?: string,
   ) {
-    return this.catalog.products(user, { categoryId, search, isNew: isNew === 'true', branchId });
+    return this.catalog.products(user, { categoryId, search, isNew: isNew === 'true', branchId, date });
   }
 
   @Get('catalog/products/:id')
-  product(@CurrentUser() user: AuthUser | undefined, @Param('id') id: string, @Query('branchId') branchId?: string) {
-    return this.catalog.product(user, id, branchId);
+  product(@CurrentUser() user: AuthUser | undefined, @Param('id') id: string, @Query('branchId') branchId?: string, @Query('date') date?: string) {
+    return this.catalog.product(user, id, branchId, date);
   }
 
   /** Филиалы кофейни: адрес, часы, есть ли меню. */
@@ -75,6 +76,6 @@ export class CatalogController {
   async info() {
     const s = await this.settings.get();
     const { qrPayload, workshopWarehouseId, ...rest } = s;
-    return { ...rest, minOrderSum: Number(s.minOrderSum) };
+    return { ...rest, minOrderSum: Number(s.minOrderSum), deliveryFee: Number(s.deliveryFee), freeDeliveryFrom: Number(s.freeDeliveryFrom) };
   }
 }

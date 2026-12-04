@@ -1,0 +1,33 @@
+# https://<DOMAIN>/api/* и /uploads/* → API, остальное → веб-панель
+{$DOMAIN} {
+	encode gzip
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+	handle /uploads/* {
+		reverse_proxy api:4000
+	}
+	handle {
+		reverse_proxy admin:3000
+	}
+}
+
+# https://app.<DOMAIN> → веб-версия мобильного приложения (для iPhone и тестов).
+# Файлы: ~/bulo-web на сервере (scripts/deploy-web.sh)
+app.{$DOMAIN} {
+	encode gzip
+	handle /api/* {
+		reverse_proxy api:4000
+	}
+	handle /uploads/* {
+		reverse_proxy api:4000
+	}
+	handle {
+		root * /srv/web
+		@html path / /index.html
+		header @html Cache-Control "no-cache"
+		header /_expo/* Cache-Control "public, max-age=31536000, immutable"
+		try_files {path} /index.html
+		file_server
+	}
+}

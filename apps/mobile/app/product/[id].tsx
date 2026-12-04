@@ -108,6 +108,14 @@ export default function ProductScreen() {
             </T>
             <FavoriteButton productId={p.id} size={44} style={{ backgroundColor: colors.white, marginTop: -2 }} />
           </View>
+          {p.stock != null && (
+            <View style={[styles.priceTag, { alignSelf: 'flex-start', backgroundColor: p.stock > 0 ? colors.greenSoft : colors.dangerSoft }]}>
+              <T v="caption" color={p.stock > 0 ? colors.success : colors.danger} style={{ fontFamily: fonts.bold }}>
+                {p.stock > 0 ? `В наличии: ${p.stock} ${p.unit}` : 'Нет в наличии'}
+                {p.stockDate ? ` на ${p.stockDate.split('-').reverse().slice(0, 2).join('.')}` : ''}
+              </T>
+            </View>
+          )}
           {p.price != null && (
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
               <T v="h1" color={colors.mango}>
@@ -201,9 +209,10 @@ export default function ProductScreen() {
             </T>
           )}
           <View style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
-            <Stepper value={qty} step={p.multiplicity} unit={p.unit} min={p.multiplicity || 1} onChange={setQty} />
+            <Stepper value={qty} step={p.multiplicity} unit={p.unit} min={p.multiplicity || 1} onChange={(v) => setQty(p.stock != null && p.stock > 0 ? Math.min(v, p.stock) : v)} />
             <Button
-              title="В корзину"
+              disabled={p.stock === 0}
+              title={p.stock === 0 ? 'Нет в наличии' : 'В корзину'}
               style={{ flex: 1, paddingHorizontal: space.sm }}
               onPress={() => addToCart(p, qty, { toast: true })}
               right={

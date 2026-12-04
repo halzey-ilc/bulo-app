@@ -47,6 +47,16 @@ export default function Onboarding() {
   const [page, setPage] = useState(0);
   const last = page === SLIDES.length - 1;
 
+  // Номер слайда берём из позиции прокрутки: в веб-версии (iPhone/Safari)
+  // onMomentumScrollEnd не приходит, и «Далее» застревало на втором слайде.
+  React.useEffect(() => {
+    const id = scrollX.addListener(({ value }) => {
+      const p = Math.max(0, Math.min(SLIDES.length - 1, Math.round(value / width)));
+      setPage((cur) => (cur === p ? cur : p));
+    });
+    return () => scrollX.removeListener(id);
+  }, [scrollX, width]);
+
   const finish = (then?: () => void) => {
     usePrefs.getState().setOnboardingSeen();
     if (router.canGoBack()) router.back();
@@ -65,7 +75,11 @@ export default function Onboarding() {
     }, []),
   );
 
-  const go = (i: number) => ref.current?.scrollTo({ x: i * width, animated: true });
+  const go = (i: number) => {
+    const p = Math.min(SLIDES.length - 1, i);
+    setPage(p);
+    ref.current?.scrollTo({ x: p * width, animated: true });
+  };
 
   return (
     <View style={[styles.root, { paddingTop: insets.top + space.sm, paddingBottom: insets.bottom + space.lg }]}>

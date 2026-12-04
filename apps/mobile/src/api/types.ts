@@ -104,7 +104,14 @@ export interface Loyalty {
   nextIsFree: boolean;
 }
 
-export type PaymentMethod = 'QR' | 'BANK' | 'CASH';
+/** QR — с суммой; PARTIAL — частично (QR без суммы); CASH — наличные; CREDIT — в кредит (в долг); BANK — расчётный счёт */
+export type PaymentMethod = 'QR' | 'PARTIAL' | 'CASH' | 'CREDIT' | 'BANK';
+
+/** Долг партнёра по подтверждённым, но не оплаченным заказам. */
+export interface PartnerDebt {
+  total: number;
+  orders: { id: string; number: number; deliveryDate: string; paymentMethod: string | null; due: number }[];
+}
 
 /** Как оплатить заказ. */
 export interface PaymentInfo {
@@ -146,6 +153,8 @@ export interface Product {
   promo?: boolean;
   /** Свободный остаток из 1С; null — не отслеживается */
   stock?: number | null;
+  /** партнёрский каталог: дата доставки, на которую посчитан остаток */
+  stockDate?: string | null;
   /** Филиал, по которому посчитана цена (меню кофейни) */
   branchId?: string | null;
 }
@@ -185,6 +194,12 @@ export interface Order {
   deliveryAddress: string | null;
   comment: string | null;
   total: number;
+  /** Платная доставка (уже в total) */
+  deliveryFee?: number;
+  /** Менеджер сделал доставку бесплатной */
+  freeDelivery?: boolean;
+  /** Сколько получено при частичной оплате */
+  paidAmount?: number;
   rejectReason: string | null;
   paymentMethod: PaymentMethod | string | null;
   createdAt: string;
@@ -198,8 +213,14 @@ export interface Order {
   discount: number;
   freeCoffees: number;
   confirmedAt: string | null;
+  /** товар зарезервирован из выпуска цеха */
+  reservedAt?: string | null;
+  /** оформлен после 20:00 — ждёт менеджера */
+  late?: boolean;
   paymentClaimedAt: string | null;
   receiptUrl: string | null;
+  /** Сотрудник не нашёл оплату — причина */
+  paymentIssue?: string | null;
   items: OrderItem[];
   createdBy: { id: string; name: string | null; role: Role; phone?: string | null } | null;
   courier: { id: string; name: string | null; phone: string | null } | null;
@@ -208,14 +229,26 @@ export interface Order {
   actions?: OrderStatus[];
   canConfirm?: boolean;
   canMarkPaid?: boolean;
+  /** Менеджер может сделать доставку бесплатной */
+  canSetFreeDelivery?: boolean;
+  /** Долг партнёра по прошлым заказам */
+  partnerDebt?: PartnerDebt | null;
+  /** Сотрудникам в брони кофейни: карта гостя */
+  guestLoyalty?: { every: number; total: number; stamps: number; untilFree: number; nextIsFree: boolean } | null;
 }
 
 export interface OrderRules {
   cutoffTime: string;
   minOrderSum: number;
   earliestDeliveryDate: string;
+  /** сейчас после отсечки: заказ ждёт менеджера */
+  late?: boolean;
+  /** неоплаченный резерв на завтра снимается в это время */
+  paymentDeadline?: string;
   promo?: { enabled: boolean; every: number };
   payment?: { qr: boolean; bank: boolean };
+  /** Доставка партнёрам: fee сом, бесплатно от freeFrom сом за товары */
+  delivery?: { fee: number; freeFrom: number };
 }
 
 export interface Info {
@@ -295,6 +328,11 @@ export interface CourierStop {
   itemsCount: number;
   unitsCount: number;
   total: number;
+  /** Взять наличными при вручении; null — уже оплачено или не наличными */
+  cashDue?: number | null;
+  /** Долг партнёра по прошлым заказам */
+  debt?: number;
+  paymentMethod?: string | null;
   deliveryDate: string;
   arrivedAt: string | null;
   distanceKm: number | null;
@@ -363,6 +401,8 @@ export interface ProductionSummary {
   date: string;
   awaitingPayment: number;
   pending: { orders: OrderBrief[]; groups: ProductionGroup[] };
+  /** Всё, что печётся на дату: и ещё не переданное в цех, и уже по накладным */
+  total?: { orders: number; groups: ProductionGroup[] };
   sheets: { id: string; number: number; date: string; isSupplement: boolean; ordersCount: number }[];
 }
 

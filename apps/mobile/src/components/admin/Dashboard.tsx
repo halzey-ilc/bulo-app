@@ -1,3 +1,4 @@
+import { Production, ProductionIssue } from '../../api';
 import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
@@ -142,18 +143,28 @@ export function OfficeDashboard() {
   const dash = useLoad(() => Admin.dashboard(), []);
   const queue = useLoad(() => Admin.orders({ status: ['NEW', 'APPROVED', 'PAID', 'IN_PRODUCTION', 'READY', 'SHIPPED'] }), []);
   const pending = useLoad(() => Admin.partners({ status: 'PENDING' }), []);
+  // нехватка ингредиентов в цеху: сегодня и завтра
+  const issues = useLoad(async () => {
+    const t = todayIso();
+    const lists = await Promise.all([t, addDaysIso(t, 1)].map((dd) => Production.issues(dd)));
+    return lists.flat().filter((i) => !i.resolvedAt);
+  }, []);
   const { sales, days } = useWeekRevenue();
 
   const reloadAll = () => {
     dash.reload();
     queue.reload();
     pending.reload();
+    issues.reload();
     sales.reload();
   };
   useAutoRefresh(reloadAll, 60000);
 
   const d = dash.data;
-  const attention = useMemo(() => buildAttention(queue.data ?? [], pending.data ?? [], isAdmin ? d?.onecErrors ?? 0 : 0), [queue.data, pending.data, d?.onecErrors, isAdmin]);
+  const attention = useMemo(
+    () => buildAttention(queue.data ?? [], pending.data ?? [], isAdmin ? d?.onecErrors ?? 0 : 0, issues.data ?? []),
+    [queue.data, pending.data, d?.onecErrors, isAdmin, issues.data],
+  );
   const weekTotal = days.reduce((a, b) => a + b.value, 0);
 
   const go = (f: string, extra: Record<string, string> = {}) => router.navigate({ pathname: '/orders', params: { f, ...extra } });
@@ -279,6 +290,9 @@ export function OfficeDashboard() {
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -space.lg }} contentContainerStyle={{ paddingHorizontal: space.lg, gap: space.sm }}>
               {isAdmin && <Quick icon="users" label={'Сотрудник\nили клиент'} tone={colors.cambodia} fg={colors.lime} onPress={() => router.navigate({ pathname: '/people', params: { seg: 'staff', create: '1' } })} />}
               <Quick icon="handshake" label={'Добавить\nпартнёра'} tone={colors.iceCube} fg={colors.blueberry} onPress={() => router.navigate({ pathname: '/people', params: { seg: 'partners', create: '1' } })} />
+              <Quick icon="box" label={'Склад\nцеха'} tone={colors.greenSoft} fg={colors.success} onPress={() => router.push('/output')} />
+              <Quick icon="truck" label={'Курьеры\nна карте'} tone={colors.iceCube} fg={colors.blueberry} onPress={() => router.push('/admin/couriers')} />
+              <Quick icon="alert" label={'Нехватка\nв цеху'} tone={colors.dangerSoft} fg={colors.danger} onPress={() => router.push('/issues')} />
               <Quick icon="doc" label={'Сводная\nнакладная'} tone={colors.softYellow} fg="#8A5A00" onPress={() => router.push('/admin/production')} />
               <Quick icon="tag" label={'Каталог\nи цены'} tone={colors.primarySoft} fg={colors.mango} onPress={() => router.push('/admin/catalog')} />
               <Quick icon="image" label={'Истории\nна главной'} tone={colors.coffeeSoft} fg={colors.coffee} onPress={() => router.push('/admin/stories')} />
@@ -321,10 +335,26 @@ interface AttentionItem {
   onPress: () => void;
 }
 
-function buildAttention(orders: OfficeOrder[], pending: { id: string; name: string; contactName: string; createdAt: string }[], onecErrors: number): AttentionItem[] {
+function buildAttention(
+  orders: OfficeOrder[],
+  pending: { id: string; name: string; contactName: string; createdAt: string }[],
+  onecErrors: number,
+  issues: ProductionIssue[],
+): AttentionItem[] {
   const out: AttentionItem[] = [];
   const now = Date.now();
   const tomorrow = addDaysIso(todayIso(), 1);
+  // цех сообщил о нехватке — самое срочное: заказы надо поправить до выпечки
+  for (const i of issues.slice(0, 3))
+    out.push({
+      key: `i${i.id}`,
+      icon: 'alert',
+      tone: colors.dangerSoft,
+      fg: colors.danger,
+      title: `Цех: не хватает на «${i.product}»`,
+      sub: `${i.note} · ${i.orders.length} ${plural(i.orders.length, 'заказ', 'заказа', 'заказов')}`,
+      onPress: () => router.push({ pathname: '/issues', params: { date: i.date } }),
+    });
   if (onecErrors > 0)
     out.push({
       key: 'onec',
@@ -514,6 +544,19 @@ export function AccountantDashboard() {
         <DashSkeleton />
       ) : (
         <>
+          {/* Склад цеха: выпуск, резервы партнёров, проведение выпуска в 1С */}
+          <Touchable onPress={() => router.push('/output')} scaleTo={0.98} style={[st.hero, { backgroundColor: colors.greenSoft, padding: space.lg }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+              <AIcon name="box" size={24} color={colors.success} />
+              <View style={{ flex: 1 }}>
+                <T v="h3">Склад цеха</T>
+                <T v="small" color={colors.textMuted}>
+                  Выпуск, резервы партнёров, проведение в 1С
+                </T>
+              </View>
+              <AIcon name="chevronRight" size={20} color={colors.textMuted} />
+            </View>
+          </Touchable>
           <Touchable onPress={() => router.navigate('/payments')} scaleTo={0.98} style={st.hero}>
             <HeroDecor />
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>

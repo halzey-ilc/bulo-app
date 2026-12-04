@@ -19,6 +19,7 @@ const TYPE_LABEL: Record<OneCDoc['type'], string> = {
   PRODUCTION: 'Заказ на производство',
   SALE: 'Реализация',
   CANCEL: 'Отмена (возврат)',
+  OUTPUT: 'Выпуск продукции',
 };
 
 /** 1С: документы к передаче, ошибки с повтором, Excel-выгрузка. */
@@ -54,6 +55,28 @@ export default function OneCScreen() {
     }
   };
 
+  /** Проверить связь, забрать каталог из 1С и отправить очередь */
+  const syncNow = async () => {
+    setBusyId('sync');
+    try {
+      const r = await Admin.onecSync();
+      if (!r.configured) toast.error(r.message ?? 'Обмен с 1С не настроен');
+      else if (r.check && !r.check.ok) toast.error(r.check.message);
+      else {
+        const cat = r.catalog && typeof r.catalog === 'object' ? `товаров из 1С: ${r.catalog.goods}` : typeof r.catalog === 'string' ? `каталог: ${r.catalog}` : '';
+        const d = r.docs ? `отправлено ${r.docs.sent}, ошибок ${r.docs.failed}` : '';
+        const noCode = r.catalog && typeof r.catalog === 'object' && r.catalog.withoutOneCCode.length ? `. Нет в 1С: ${r.catalog.withoutOneCCode.length} тов.` : '';
+        toast.success([cat, d].filter(Boolean).join(', ') + noCode);
+      }
+      docs.reload();
+      setCardKey((k) => k + 1);
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const retryAll = async () => {
     const list = docs.data ?? [];
     setBusyId('all');
@@ -75,6 +98,8 @@ export default function OneCScreen() {
       <Header title="Обмен с 1С" />
       <Screen refreshing={docs.refreshing} onRefresh={() => { docs.refresh(); setCardKey((k) => k + 1); }}>
         <OneCCard key={cardKey} compact />
+        <Button kind="secondary" small icon="refresh" title="Синхронизировать сейчас" onPress={syncNow} loading={busyId === 'sync'} />
+        <Button kind="secondary" small icon="box" title="Товары ↔ 1С: привязка" onPress={() => router.push('/admin/onec-map')} />
         <View style={{ gap: space.sm }}>
           <Label>Выгрузка</Label>
           <ExcelRow title="Выгрузить в Excel" subtitle="Документы, ещё не переданные в 1С" file={() => ExcelPaths.onec(false)} />

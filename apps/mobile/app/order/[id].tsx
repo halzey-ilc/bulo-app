@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Order } from '../../src/api';
+import { errorMessage, Order, Orders } from '../../src/api';
 import { FadeIn, Pulse } from '../../src/components/motion';
 import { hapticSuccess } from '../../src/components/ui';
 import { invalidate } from '../../src/lib/cache';
@@ -89,6 +89,49 @@ export default function OrderDetail() {
 
         {/* Оплата: QR с суммой, реквизиты, «Я оплатил» */}
         {buyer && <PaymentPanel order={order} onChanged={() => refresh()} />}
+        {/* Заказ после 20:00: товар не зарезервирован, пока менеджер не примет */}
+        {!buyer && !cafe && order.late && !order.reservedAt && order.status === 'NEW' && (
+          <Card style={{ backgroundColor: colors.softYellow, gap: space.sm }}>
+            <T v="h3" color={colors.coffee}>
+              Заказ после отсечки — ждёт решения
+            </T>
+            <T v="small" color={colors.textMuted}>
+              Товар не зарезервирован. «Принять» — зарезервировать, если его ещё не разобрали. Иначе поправьте состав или отклоните.
+            </T>
+            {(persona === 'admin' || persona === 'manager') && (
+              <Button
+                title="Принять заказ"
+                icon="check"
+                onPress={async () => {
+                  try {
+                    await Orders.accept(order.id);
+                    toast.success('Заказ принят, товар зарезервирован');
+                    onDone();
+                  } catch (e) {
+                    toast.error(errorMessage(e));
+                  }
+                }}
+              />
+            )}
+          </Card>
+        )}
+        {/* Кассиру: подарок по акции и карта гостя — чтобы не взять лишнего и ответить гостю */}
+        {!buyer && cafe && (order.freeCoffees > 0 || order.guestLoyalty) && (
+          <Card style={{ backgroundColor: colors.softYellow, gap: 4 }}>
+            <T v="h3" color={colors.coffee}>
+              {order.freeCoffees > 0
+                ? `🎁 Подарок по акции: ${order.freeCoffees} кофе`
+                : `☕ Карта гостя: ${order.guestLoyalty!.stamps} из ${order.guestLoyalty!.every}`}
+            </T>
+            <T v="small" color={colors.textMuted}>
+              {order.freeCoffees > 0
+                ? `Уже вычтено из суммы (−${money(order.discount)}). К оплате ${money(order.total)}. Ничего больше списывать не нужно.`
+                : order.guestLoyalty!.nextIsFree
+                  ? 'Следующий кофе у гостя — бесплатно (вычтется сам при брони).'
+                  : `До подарка гостю осталось ${order.guestLoyalty!.untilFree - 1} кофе. Штампы за эту бронь появятся после подтверждения.`}
+            </T>
+          </Card>
+        )}
         {!buyer && (
           <StaffPaymentPanel
             order={order}
@@ -96,6 +139,7 @@ export default function OrderDetail() {
             canMarkPaid={!!order.canMarkPaid}
             onConfirm={() => runConfirm(order, onDone)}
             onMarkPaid={() => runMarkPaid(order, onDone)}
+            onChanged={onDone}
           />
         )}
 
@@ -223,6 +267,16 @@ export default function OrderDetail() {
             </>
           )}
           <Divider />
+          {order.channel === 'PARTNER' && (
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <T v="body" color={colors.textSoft}>
+                Доставка
+              </T>
+              <T v="bodyStrong" color={order.deliveryFee ? colors.text : colors.success}>
+                {order.deliveryFee ? money(order.deliveryFee) : 'бесплатно'}
+              </T>
+            </View>
+          )}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <T v="h3">Итого</T>
             <T v="h3" color={colors.mango}>
@@ -230,6 +284,16 @@ export default function OrderDetail() {
             </T>
           </View>
         </Card>
+        {buyer && !!order.partnerDebt && order.partnerDebt.total > 0 && (
+          <Card style={{ gap: 4, backgroundColor: colors.dangerSoft }}>
+            <T v="bodyStrong" color={colors.danger}>
+              Долг по прошлым заказам: {money(order.partnerDebt.total)}
+            </T>
+            <T v="small" color={colors.danger}>
+              {order.partnerDebt.orders.map((d) => `№${d.number} — ${money(d.due)}`).join(', ')}. Оплатите менеджеру или курьеру наличными.
+            </T>
+          </Card>
+        )}
       </Screen>
 
       {(actions.length > 0 || buyer) && (

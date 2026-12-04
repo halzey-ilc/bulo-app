@@ -4,7 +4,9 @@ import {
   canTransition,
   checkDeliveryDate,
   checkMultiplicity,
+  deliveryFeeFor,
   earliestDeliveryDate,
+  isLateOrder,
   paymentAllowed,
 } from './order-rules';
 
@@ -22,14 +24,16 @@ describe('checkDeliveryDate', () => {
     expect(checkDeliveryDate('2026-11-03', '16:00', morning)).toBeNull();
   });
 
-  it('закрывает завтра после отсечки, но пускает послезавтра', () => {
-    expect(checkDeliveryDate('2026-11-03', '16:00', evening)).toMatch(/закрыт в 16:00/);
-    expect(checkDeliveryDate('2026-11-04', '16:00', evening)).toBeNull();
+  it('после отсечки завтра не закрывается — заказ просто ждёт менеджера', () => {
+    expect(checkDeliveryDate('2026-11-03', '16:00', evening)).toBeNull();
+    expect(isLateOrder('16:00', evening)).toBe(true);
+    expect(isLateOrder('16:00', morning)).toBe(false);
+    expect(isLateOrder('20:00', evening)).toBe(false);
   });
 
-  it('считает ближайшую дату с учётом отсечки', () => {
+  it('ближайшая дата — завтра', () => {
     expect(earliestDeliveryDate('16:00', morning)).toBe('2026-11-03');
-    expect(earliestDeliveryDate('16:00', evening)).toBe('2026-11-04');
+    expect(earliestDeliveryDate('16:00', evening)).toBe('2026-11-03');
   });
 });
 
@@ -93,5 +97,26 @@ describe('способы оплаты', () => {
     expect(paymentAllowed('BANK', 'CAFE')).toBe(false);
     expect(paymentAllowed('BANK', 'PARTNER')).toBe(true);
     expect(paymentAllowed('CARD', 'PARTNER')).toBe(false);
+  });
+
+  it('частичная оплата и кредит — только у партнёра', () => {
+    expect(paymentAllowed('PARTIAL', 'PARTNER')).toBe(true);
+    expect(paymentAllowed('CREDIT', 'PARTNER')).toBe(true);
+    expect(paymentAllowed('PARTIAL', 'CAFE')).toBe(false);
+    expect(paymentAllowed('CREDIT', 'CAFE')).toBe(false);
+  });
+});
+
+describe('доставка партнёру', () => {
+  const s = { deliveryFee: 250, freeDeliveryFrom: 3000 };
+  it('меньше 3000 сом — 250 сом, от 3000 — бесплатно', () => {
+    expect(deliveryFeeFor(2999, s)).toBe(250);
+    expect(deliveryFeeFor(3000, s)).toBe(0);
+    expect(deliveryFeeFor(5400, s)).toBe(0);
+  });
+  it('менеджер может сделать бесплатной; 0 в настройках — всегда бесплатно', () => {
+    expect(deliveryFeeFor(500, s, true)).toBe(0);
+    expect(deliveryFeeFor(500, { deliveryFee: 0, freeDeliveryFrom: 3000 })).toBe(0);
+    expect(deliveryFeeFor(500, { deliveryFee: 250, freeDeliveryFrom: 0 })).toBe(250);
   });
 });

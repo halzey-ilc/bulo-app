@@ -20,3 +20,13 @@ service-account*.json
 *.keystore
 google-services.json
 GoogleService-Info.plist
+
+# Сервер: данные, ключи и настройки — только на сервере
+deploy/data/
+deploy/keys/
+deploy/.env
+deploy/api.env
+
+# резервные копии секретов
+.env.bak*
+*.bak-sms

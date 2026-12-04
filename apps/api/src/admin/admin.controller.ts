@@ -94,7 +94,7 @@ export class AdminController {
   @Get('settings')
   async getSettings() {
     const s = await this.settings.get();
-    return { ...s, minOrderSum: Number(s.minOrderSum) };
+    return { ...s, minOrderSum: Number(s.minOrderSum), deliveryFee: Number(s.deliveryFee), freeDeliveryFrom: Number(s.freeDeliveryFrom) };
   }
 
   @Put('settings')
@@ -109,7 +109,7 @@ export class AdminController {
       }
     }
     const s = await this.settings.update(dto);
-    return { ...s, minOrderSum: Number(s.minOrderSum) };
+    return { ...s, minOrderSum: Number(s.minOrderSum), deliveryFee: Number(s.deliveryFee), freeDeliveryFrom: Number(s.freeDeliveryFrom) };
   }
 
   @Get('audit')

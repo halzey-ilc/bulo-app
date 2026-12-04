@@ -64,6 +64,17 @@ export class OutboxService {
     });
   }
 
+  /** «Выпуск продукции»: цех провёл выпуск за дату — приход на склад цеха (строки — изменение с прошлого раза). */
+  async enqueueOutput(date: string, items: { productOneCId: string | null; name: string; unit: string; qty: number }[], by: string) {
+    const payload = {
+      date,
+      warehouse: (await this.stock.warehouseFor({ channel: 'PARTNER', branchId: null })) ?? null,
+      postedBy: by,
+      items,
+    };
+    return this.prisma.oneCDocument.create({ data: { type: 'OUTPUT', payload: payload as Prisma.InputJsonValue } });
+  }
+
   async enqueueProduction(sheetId: string, items: { productOneCId: string | null; name: string; unit: string; qty: number }[]) {
     const sheet = await this.prisma.productionSheet.findUniqueOrThrow({ where: { id: sheetId } });
     const payload = {

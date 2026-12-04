@@ -33,6 +33,8 @@ export const Q = {
   payment: (id: string) => ({ key: `payment:${id}`, fn: () => Orders.payment(id) }),
   notifications: (u = uid()) => ({ key: `notif:${u}`, fn: () => Notifications.list() }),
   addresses: (u = uid()) => ({ key: `addr:${u}`, fn: () => Addresses.list() }),
+  /** Кабинет партнёра: долг, месяц, аналитика */
+  summary: (u = uid()) => ({ key: `summary:${u}`, fn: () => Orders.summary() }),
 };
 
 type Query<T> = { key: string; fn: () => Promise<T> };

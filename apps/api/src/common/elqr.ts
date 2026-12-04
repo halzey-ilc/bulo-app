@@ -55,6 +55,19 @@ export function isValidElqr(payload: string): boolean {
  * Строит QR с суммой. amount — в сомах; withAmount=false — вернуть исходный статический QR как есть.
  * Ссылочную часть (https://bank.kg/...#) сохраняем: банковские приложения узнают по ней свой QR.
  */
+/** Шаблон получателя (тег 32): подполе 12 «сумма редактируемая» = 12 (нет). Порядок подполей сохраняем. */
+function lockAmount(template: string): string {
+  const subs = parseTlv(template);
+  const i = subs.findIndex((x) => x.tag === '12');
+  if (i >= 0) subs[i] = { tag: '12', value: '12' };
+  else {
+    // вставляем перед первым подполем с номером больше 12 (обычно 13 — «получатель редактируемый»)
+    const at = subs.findIndex((x) => Number(x.tag) > 12);
+    subs.splice(at < 0 ? subs.length : at, 0, { tag: '12', value: '12' });
+  }
+  return subs.map((x) => field(x.tag, x.value)).join('');
+}
+
 export function buildPaymentQr(raw: string, amount: number, withAmount: boolean): string {
   const s = raw.trim();
   const hash = s.indexOf('#');
@@ -65,7 +78,9 @@ export function buildPaymentQr(raw: string, amount: number, withAmount: boolean)
   const fields = parseTlv(payload).filter((f) => f.tag !== '63' && f.tag !== '54');
   const out: Tlv[] = [];
   for (const f of fields) {
-    if (f.tag === '01') out.push({ tag: '01', value: '12' });
+    // Тип QR (01) не трогаем. Сумму «замораживаем» флагом в шаблоне получателя (32, подполе 12):
+    // 11 — сумму можно менять (банк просит ввести её), 12 — сумма фиксированная, как у O!Bank с суммой.
+    if (f.tag === '32') out.push({ tag: '32', value: lockAmount(f.value) });
     else out.push(f);
     // сумма идёт после валюты (53), как в EMV
     if (f.tag === '53') out.push({ tag: '54', value: String(Math.round(amount * 100)) });

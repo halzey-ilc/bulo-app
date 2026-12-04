@@ -55,9 +55,14 @@ describe('QR Оптима Банка (ELQR)', () => {
     const payload = extractPayload(qr);
     expect(isValidElqr(payload)).toBe(true);
     const f = Object.fromEntries(parseTlv(payload).map((x) => [x.tag, x.value]));
-    expect(f['01']).toBe('12');
+    expect(f['01']).toBe('11');
     expect(f['54']).toBe('47000');
     expect(f['59']).toBe('CINNABON BY MEERIM');
+    // сумма зафиксирована: подполе 12 шаблона 32 = «12» (менять нельзя), остальное как у банка
+    const t = Object.fromEntries(parseTlv(f['32']).map((x) => [x.tag, x.value]));
+    expect(t['12']).toBe('12');
+    expect(t['13']).toBe('12');
+    expect(t['00']).toBe('QR.Optima.C2B');
   });
 
   it('без суммы отдаёт QR банка как есть', () => {

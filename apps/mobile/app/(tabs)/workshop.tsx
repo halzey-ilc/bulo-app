@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
-import { Orders, Production } from '../../src/api';
+import { errorMessage, Orders, Production, ProductionGroup } from '../../src/api';
 import { Icon } from '../../src/components/Icon';
 import { Screen } from '../../src/components/layout';
 import { ProductionGroups } from '../../src/components/production';
@@ -19,12 +19,33 @@ export default function Workshop() {
   // Кэш по дню: переключение «Сегодня / Завтра / Послезавтра» — мгновенное.
   const summary = useLoad(() => Production.summary(date), [date], { key: `prod:${date}`, staleTime: 20_000 });
   const inProd = useLoad(() => Orders.list(['IN_PRODUCTION']), []);
+  const issues = useLoad(() => Production.issues(date), [date], { key: `issues:${date}`, staleTime: 20_000 });
   const s = summary.data;
+  const openIssues = (issues.data ?? []).filter((i) => !i.resolvedAt).length;
+
+  /** «Не хватает ингредиента»: менеджер и админ получают уведомление и решают по заказам */
+  const reportIssue = (item: ProductionGroup['items'][number]) =>
+    confirmDialog({
+      title: `Не хватает на «${item.name}»?`,
+      message: `Заказано ${item.qty} ${item.unit}. Напишите, чего нет и сколько сможете испечь — менеджер решит по заказам.`,
+      confirmText: 'Сообщить менеджеру',
+      input: { placeholder: 'Например: нет сливочного сыра, испечём 20', required: true },
+      onConfirm: async (note) => {
+        const m = note.match(/(\d+[.,]?\d*)\s*(шт|кг|уп)?\s*$/i);
+        try {
+          await Production.reportIssue({ date, productId: item.productId, note, canMake: m ? Number(m[1].replace(',', '.')) : undefined });
+          toast.success('Менеджер получил сообщение');
+          issues.reload();
+        } catch (e) {
+          toast.error(errorMessage(e));
+        }
+      },
+    });
 
   const createSheet = () =>
     confirmDialog({
       title: 'Сформировать накладную?',
-      message: `Оплаченные заказы на ${dayLabel(date).toLowerCase()} перейдут в производство.`,
+      message: `Одобренные заказы на ${dayLabel(date).toLowerCase()} перейдут в производство (иначе это произойдёт само в течение минуты).`,
       confirmText: 'Сформировать',
       onConfirm: async () => {
         const sheet = await Production.createSheet(date);
@@ -38,6 +59,7 @@ export default function Workshop() {
   const onRefresh = () => {
     summary.refresh();
     inProd.refresh();
+    issues.refresh();
   };
 
   return (
@@ -55,6 +77,20 @@ export default function Workshop() {
         ))}
       </View>
 
+      {/* Главное для цеха: выпуск на дату — это остаток, из которого заказывают партнёры */}
+      <Touchable onPress={() => router.push({ pathname: '/output', params: { date } })} style={styles.outputCard} scaleTo={0.98}>
+        <Icon name="box" size={26} color={colors.oatMilk} />
+        <View style={{ flex: 1 }}>
+          <T v="h3" color={colors.oatMilk}>
+            Выпуск на {dayLabel(date).toLowerCase()}
+          </T>
+          <T v="small" color="rgba(249,245,230,0.8)">
+            Сколько испекли — уйдёт в 1С приходом на склад цеха
+          </T>
+        </View>
+        <Icon name="chevronRight" size={20} color={colors.oatMilk} />
+      </Touchable>
+
       {summary.loading ? (
         <View style={{ gap: space.md }}>
           <Skeleton style={{ height: 96, borderRadius: radius.xl }} />
@@ -65,20 +101,40 @@ export default function Workshop() {
       ) : s ? (
         <>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
-            <Stat value={s.pending.orders.length} label="оплачено, ждут цех" bg={colors.mango} fg={colors.white} />
+            <Stat value={s.pending.orders.length} label="одобрены, ждут цех" bg={colors.mango} fg={colors.white} />
             <Stat value={s.sheets.length} label="накладных" bg={colors.cambodia} fg={colors.oatMilk} />
-            <Stat value={s.awaitingPayment} label="ждут оплаты" bg={colors.softYellow} fg={colors.cambodia} />
+            <Stat value={s.awaitingPayment} label="ждут одобрения" bg={colors.softYellow} fg={colors.cambodia} />
           </View>
 
           <T v="small" color={colors.textMuted}>
-            Производство на {dateLong(date)}
+            Производство на {dateLong(date)}. Одобренный заказ партнёра сам приходит сюда накладной в течение минуты.
           </T>
+
+          <Touchable onPress={() => router.push({ pathname: '/issues', params: { date } })} style={[styles.sheet, openIssues > 0 && { backgroundColor: colors.dangerSoft }]} scaleTo={0.98}>
+            <View style={[styles.sheetIcon, { backgroundColor: openIssues > 0 ? colors.white : colors.primarySoft }]}>
+              <Icon name="info" size={22} color={openIssues > 0 ? colors.danger : colors.mango} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T v="bodyStrong">{openIssues > 0 ? `Нехватка: ждём менеджера (${openIssues})` : 'Нехватка ингредиентов'}</T>
+              <T v="small" color={colors.textSoft}>
+                Нажмите красный значок у товара, если чего-то не хватает
+              </T>
+            </View>
+            <Icon name="chevronRight" size={18} color={colors.textSoft} />
+          </Touchable>
+
+          {!!s.total?.groups.length && (
+            <View style={{ gap: space.md }}>
+              <SectionTitle title={`Всего испечь (${s.total.orders} ${plural(s.total.orders, 'заказ', 'заказа', 'заказов')})`} />
+              <ProductionGroups groups={s.total.groups} onIssue={reportIssue} />
+            </View>
+          )}
 
           {s.pending.groups.length > 0 ? (
             <View style={{ gap: space.md }}>
-              <SectionTitle title="Новые оплаченные" />
+              <SectionTitle title="Ещё не в накладной" />
               <ProductionGroups groups={s.pending.groups} />
-              <Button title="Сформировать сводную накладную" icon="receipt" onPress={createSheet} />
+              <Button title="Отправить в цех сейчас" icon="receipt" onPress={createSheet} />
             </View>
           ) : (
             <Card style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
@@ -86,7 +142,7 @@ export default function Workshop() {
                 <Icon name="check" size={22} color={colors.success} strokeWidth={2.2} />
               </View>
               <T v="body" color={colors.textMuted} style={{ flex: 1 }}>
-                Все оплаченные заказы на {dayLabel(date).toLowerCase()} уже переданы в цех.
+                Все одобренные заказы на {dayLabel(date).toLowerCase()} уже в накладных цеха.
               </T>
             </Card>
           )}
@@ -179,6 +235,7 @@ function Stat({ value, label, bg, fg }: { value: number; label: string; bg: stri
 }
 
 const styles = StyleSheet.create({
+  outputCard: { flexDirection: 'row', alignItems: 'center', gap: space.md, backgroundColor: colors.cambodia, borderRadius: radius.xl, padding: space.lg },
   stat: { flex: 1, borderRadius: radius.xl, padding: space.md, paddingVertical: space.lg },
   okIcon: { width: 44, height: 44, borderRadius: 16, backgroundColor: colors.greenSoft, alignItems: 'center', justifyContent: 'center' },
   sheet: {

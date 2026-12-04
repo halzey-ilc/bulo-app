@@ -11,11 +11,13 @@ import { clearCache } from '../src/lib/cache';
 import { API_URL_KEY } from '../src/store/auth';
 import { colors, fonts, space } from '../src/theme';
 
-/** «10.0.0.5:4000» → «http://10.0.0.5:4000/api»; адреса туннелей — сразу https. */
+/** «10.0.0.5:4000» → «http://10.0.0.5:4000/api»; доменные имена (bulo-kg.duckdns.org, туннели) — сразу https. */
 function normalize(raw: string) {
   let u = raw.trim().replace(/\/+$/, '');
   if (!u) return '';
-  if (!/^https?:\/\//.test(u)) u = /trycloudflare\.com|ngrok|\.app$|\.dev$/.test(u) ? `https://${u}` : `http://${u}`;
+  // http — только для IP-адресов, localhost и адресов с портом (локальная разработка)
+  const local = /^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/|$)|:\d+(\/|$)/.test(u);
+  if (!/^https?:\/\//.test(u)) u = local ? `http://${u}` : `https://${u}`;
   return /\/api$/.test(u) ? u : `${u}/api`;
 }
 

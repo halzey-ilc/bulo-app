@@ -60,6 +60,8 @@ export const useAuth = create<AuthState>((set, get) => ({
   setUser: (user) => set({ user }),
 
   signOut: async () => {
+    // курьер вышел из аккаунта — фоновая передача геопозиции больше не нужна
+    void import('../lib/courierBackground').then((m) => m.stopBackgroundTracking()).catch(() => {});
     setToken(null);
     await secureStorage.remove(TOKEN_KEY);
     set({ token: null, user: null });

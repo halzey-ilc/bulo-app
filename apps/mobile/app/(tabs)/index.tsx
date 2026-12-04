@@ -8,6 +8,7 @@ import { Icon, IconName } from '../../src/components/Icon';
 import { Screen } from '../../src/components/layout';
 import { buildStories, StoriesRow } from '../../src/components/Stories';
 import { BranchChip, LoyaltyCard } from '../../src/components/cafe';
+import { PartnerCabinet } from '../../src/components/partner';
 import { useBranch, useIsCafe } from '../../src/lib/branch';
 import { Logo } from '../../src/components/Logo';
 import { FadeIn, Pulse } from '../../src/components/motion';
@@ -119,6 +120,9 @@ export default function Home() {
       {/* Активный заказ — живой статус */}
       {authed && buyer && orders.loading && <Skeleton style={{ height: 92, borderRadius: radius.xl }} />}
       {activeOrder && <ActiveOrderCard order={activeOrder} />}
+
+      {/* Кабинет партнёра: долг, месяц, средний чек, ближайшие поставки */}
+      {buyer && !cafe && !!user?.partner && <PartnerCabinet />}
 
       {cafe ? (
         <>
@@ -376,16 +380,16 @@ function CutoffCard({
       <View style={styles.promoTag}>
         <Icon name="clock" size={14} color={cutoff.open ? colors.mango : colors.coffee} strokeWidth={2} />
         <T v="caption" color={cutoff.open ? colors.mango : colors.coffee} style={{ fontFamily: fonts.extrabold }}>
-          {cutoff.open ? (cutoff.urgent ? 'УСПЕЙТЕ ОФОРМИТЬ' : 'ПРИЁМ ЗАКАЗОВ ОТКРЫТ') : 'ПРИЁМ НА ЗАВТРА ЗАКРЫТ'}
+          {cutoff.open ? (cutoff.urgent ? 'УСПЕЙТЕ ОФОРМИТЬ' : 'ПРИЁМ ЗАКАЗОВ ОТКРЫТ') : 'ПОСЛЕ ' + cutoff.cutoffTime}
         </T>
       </View>
       <T v="h2" color={colors.white} style={{ maxWidth: 250 }}>
-        {cutoff.open ? `На завтра — до ${cutoff.cutoffTime}` : `Доставим ${dayLabel(cutoff.earliest).toLowerCase()}`}
+        {cutoff.open ? `На завтра — до ${cutoff.cutoffTime}` : 'Заказ примет менеджер'}
       </T>
       <T v="small" color="rgba(255,255,255,0.92)" style={{ maxWidth: 260, fontFamily: fonts.semibold }}>
         {cutoff.open
           ? `До закрытия приёма осталось ${durationText(cutoff.leftMin)}`
-          : `Заказы на завтра принимаем до ${cutoff.cutoffTime}`}
+          : `До ${cutoff.cutoffTime} товар резервируется сразу, позже — после подтверждения менеджера`}
         {minSum ? ` · минимальный заказ ${money(minSum)}` : ''}
       </T>
       <Button

@@ -18,6 +18,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { KeyboardSpacer } from '../../lib/keyboard';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Path, Rect, Stop, Text as SvgText } from 'react-native-svg';
@@ -332,6 +333,7 @@ export function Sheet({
             <View style={{ paddingHorizontal: space.xl, paddingBottom: space.lg, gap: space.md, flexShrink: 1 }}>{children}</View>
           )}
           {footer && <View style={[s.sheetFoot, { paddingBottom: insets.bottom + space.md }]}>{footer}</View>}
+          <KeyboardSpacer />
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>

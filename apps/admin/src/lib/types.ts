@@ -108,6 +108,10 @@ export interface Order {
   rejectReason: string | null;
   paymentMethod: string | null;
   paidAt: string | null;
+  /** Платная доставка (входит в total) */
+  deliveryFee?: number;
+  /** Получено при частичной оплате */
+  paidAmount?: number;
   shippedAt: string | null;
   deliveredAt: string | null;
   productionSheetId: string | null;
@@ -260,7 +264,7 @@ export interface OneCStatus {
   apiKeyConfigured?: boolean;
 }
 
-export type OneCDocType = 'CUSTOMER_ORDER' | 'PRODUCTION' | 'SALE';
+export type OneCDocType = 'CUSTOMER_ORDER' | 'PRODUCTION' | 'SALE' | 'CANCEL' | 'OUTPUT';
 
 export interface OneCDocument {
   id: string;

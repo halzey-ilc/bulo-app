@@ -7,6 +7,7 @@ import { PrismaService } from '../common/prisma.service';
 import { SettingsService } from '../common/settings.service';
 import { ARRIVING_METERS, cumulativeEta, haversineKm, orderStops, Point, round } from './geo';
 import { RoutingService } from './routing.service';
+import { CONFIRMED_STATUSES } from '../orders/order-rules';
 
 /** Позиция курьера старше этого считается неактуальной (курьер не на связи). */
 const POSITION_FRESH_MS = 10 * 60_000;
@@ -72,6 +73,55 @@ export class DeliveryService {
     return { ok: true };
   }
 
+  /** Курьеры для админа и менеджера: на линии или с заказами в пути. Точка старше 10 минут — «нет связи». */
+  async overview() {
+    const couriers = await this.prisma.user.findMany({
+      where: {
+        role: 'COURIER',
+        status: 'ACTIVE',
+        OR: [{ onShiftSince: { not: null } }, { courierOrders: { some: { status: 'SHIPPED' } } }],
+      },
+      select: {
+        id: true,
+        name: true,
+        phone: true,
+        onShiftSince: true,
+        courierOrders: {
+          where: { status: 'SHIPPED' },
+          include: { partner: { select: { name: true } } },
+          orderBy: { shippedAt: 'asc' },
+        },
+      },
+      orderBy: { name: 'asc' },
+    });
+    const now = Date.now();
+    const list = await Promise.all(
+      couriers.map(async (c) => {
+        const p = await this.prisma.courierPosition.findFirst({ where: { userId: c.id }, orderBy: { createdAt: 'desc' } });
+        const ageSec = p ? Math.round((now - p.createdAt.getTime()) / 1000) : null;
+        return {
+          id: c.id,
+          name: c.name,
+          phone: c.phone,
+          onShift: !!c.onShiftSince,
+          position: p ? { lat: p.lat, lng: p.lng, heading: p.heading, speed: p.speed, at: p.createdAt, ageSec } : null,
+          /** точка свежая (до 10 минут): курьер на связи */
+          live: !!p && now - p.createdAt.getTime() <= POSITION_FRESH_MS,
+          orders: c.courierOrders.map((o) => ({
+            id: o.id,
+            number: o.number,
+            partner: o.partner?.name ?? 'Гость',
+            address: o.deliveryAddress,
+            point: point(o.deliveryLat, o.deliveryLng),
+            arrivedAt: o.arrivedAt,
+            shippedAt: o.shippedAt,
+          })),
+        };
+      }),
+    );
+    return { bakery: await this.bakery(), couriers: list };
+  }
+
   async setShift(user: AuthUser, on: boolean) {
     await this.prisma.user.update({ where: { id: user.id }, data: { onShiftSince: on ? new Date() : null } });
     return { onShift: on };
@@ -106,6 +156,21 @@ export class DeliveryService {
     const eta = cumulativeEta(route.legMinutes);
     const now = Date.now();
 
+    // дебиторка: сколько партнёр должен по прошлым заказам — курьер видит и может забрать наличными
+    const partnerIds = [...new Set([...onWay, ...toPickup].map((o) => o.partnerId).filter((x): x is string => !!x))];
+    const unpaid = partnerIds.length
+      ? await this.prisma.order.findMany({
+          where: { partnerId: { in: partnerIds }, status: { in: CONFIRMED_STATUSES }, paidAt: null },
+          select: { id: true, partnerId: true, total: true, paidAmount: true },
+        })
+      : [];
+    const debtBefore = (o: (typeof onWay)[number]) =>
+      Math.round(
+        unpaid
+          .filter((u) => u.partnerId === o.partnerId && u.id !== o.id)
+          .reduce((s, u) => s + Math.max(0, Number(u.total) - Number(u.paidAmount)), 0) * 100,
+      ) / 100;
+
     const stop = (o: (typeof onWay)[number], i: number | null) => ({
       orderId: o.id,
       number: o.number,
@@ -118,6 +183,11 @@ export class DeliveryService {
       itemsCount: o.items.length,
       unitsCount: o.items.reduce((s, it) => s + Number(it.qty), 0),
       total: Number(o.total),
+      /** Сколько наличных взять при вручении (null — оплачено или не наличными) */
+      cashDue: o.paymentMethod === 'CASH' && !o.paidAt ? Number(o.total) - Number(o.paidAmount) : null,
+      /** Долг партнёра по прошлым заказам (0 — долга нет) */
+      debt: debtBefore(o),
+      paymentMethod: o.paymentMethod,
       deliveryDate: o.deliveryDate.toISOString().slice(0, 10),
       arrivedAt: o.arrivedAt,
       distanceKm: i == null ? null : round(route.legKm.slice(0, i + 1).reduce((a, b) => a + b, 0)),
@@ -203,6 +273,8 @@ export class DeliveryService {
       }
     }
 
+    // Лавкам-партнёрам геопозицию курьера не показываем: только этап и примерное время.
+    const hideCourier = !!user.partnerId && !isStaff(user);
     return {
       orderId: o.id,
       number: o.number,
@@ -213,8 +285,8 @@ export class DeliveryService {
       destination: dest,
       bakery,
       courier: o.courier ? { name: o.courier.name, phone: o.courier.phone } : null,
-      position,
-      route: { geometry, byRoads },
+      position: hideCourier ? null : position,
+      route: hideCourier ? { geometry: [], byRoads: false } : { geometry, byRoads },
       etaMinutes,
       etaAt: etaMinutes != null ? new Date(Date.now() + etaMinutes * 60_000) : null,
       distanceKm,

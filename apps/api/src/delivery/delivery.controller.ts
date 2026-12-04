@@ -42,6 +42,13 @@ export class CourierController {
     return this.delivery.setShift(user, dto.on);
   }
 
+  /** Админ и менеджер: все курьеры на карте — где сейчас, на линии ли, какие заказы везут. */
+  @Get('overview')
+  @Roles('ADMIN', 'MANAGER')
+  overview() {
+    return this.delivery.overview();
+  }
+
   @Post('orders/:id/arrived')
   arrived(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.delivery.arrived(user, id);

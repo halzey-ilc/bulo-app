@@ -55,6 +55,7 @@ enum OneCDocType {
   PRODUCTION // «Заказ на производство» — по сводной накладной
   SALE // «Реализация товаров и услуг» — при отгрузке или выдаче гостю
   CANCEL // Отмена подтверждённого заказа — 1С возвращает товар
+  OUTPUT // «Выпуск продукции» — цех провёл выпуск за день, товар приходует на склад
 }
 
 /// Откуда заказ: партнёр (опт, доставка) или гость кофейни (самовывоз из филиала)
@@ -233,6 +234,29 @@ model Product {
   prices     Price[]
   orderItems OrderItem[]
   stocks     Stock[]
+  outputs    ProductionOutput[]
+  issues     ProductionIssue[]
+}
+
+/// Цех: «не хватает ингредиента» по товару на дату. Менеджер решает по каждому заказу.
+model ProductionIssue {
+  id           String    @id @default(cuid())
+  date         DateTime  @db.Date
+  productId    String
+  product      Product   @relation(fields: [productId], references: [id])
+  /// чего не хватает — пишет цех
+  note         String
+  /// сколько всё-таки смогут испечь (null — не знают)
+  canMake      Decimal?  @db.Decimal(12, 3)
+  createdById  String?
+  createdBy    String?
+  createdAt    DateTime  @default(now())
+  resolvedAt   DateTime?
+  resolvedById String?
+  /// что решил менеджер
+  resolution   String?
+
+  @@index([date])
 }
 
 model PriceType {
@@ -272,12 +296,18 @@ model Order {
   /// Скидка по акции и сколько напитков в подарок
   discount        Decimal     @default(0) @db.Decimal(12, 2)
   freeCoffees     Int         @default(0)
+  /// Товар под заказ зарезервирован из выпуска цеха (кто раньше — того и товар)
+  reservedAt      DateTime?
+  /// Заказ после отсечки (20:00): ничего не резервирует, пока его не примет менеджер
+  late            Boolean     @default(false)
   /// Подтверждение админом/менеджером: после него заказ идёт в цех и в 1С
   confirmedAt     DateTime?
   confirmedById   String?
   /// Покупатель сообщил, что оплатил (QR или перевод), и, может быть, приложил чек
   paymentClaimedAt DateTime?
   receiptUrl      String?
+  /// Сотрудник не нашёл оплату — причина для покупателя (пусто, когда вопросов нет)
+  paymentIssue    String?
   createdById     String
   createdBy       User        @relation("OrderCreatedBy", fields: [createdById], references: [id])
   status          OrderStatus @default(NEW)
@@ -287,9 +317,16 @@ model Order {
   total           Decimal     @db.Decimal(12, 2)
   rejectReason    String?
 
-  /// Способ оплаты: QR | BANK (расчётный счёт) | CASH (наличные). paidAt — когда деньги получены.
+  /// Способ оплаты: QR (QR с суммой) | PARTIAL (частично, QR без суммы) | CASH (наличные) | CREDIT (в кредит, в долг)
+  /// | BANK (расчётный счёт). paidAt — когда заказ оплачен полностью.
   paymentMethod   String?
   paidAt          DateTime?
+  /// Сколько уже получено, пока заказ оплачен не полностью (частичная оплата). Остаток — долг партнёра.
+  paidAmount      Decimal     @default(0) @db.Decimal(12, 2)
+  /// Платная доставка (входит в total). Бесплатно — от суммы Settings.freeDeliveryFrom или по решению менеджера.
+  deliveryFee     Decimal     @default(0) @db.Decimal(12, 2)
+  /// Менеджер сделал доставку бесплатной независимо от суммы
+  freeDelivery    Boolean     @default(false)
   paidById        String?
 
   /// Доставка. Как будет устроен курьер — уточняется; поле оставлено под него.
@@ -354,6 +391,23 @@ model OrderStatusHistory {
 }
 
 /// Сводная (консолидированная) накладная для цеха на дату производства.
+/// Выпуск цеха на дату: сколько товара будет для партнёров. Остаток = выпуск − резервы заказов.
+model ProductionOutput {
+  id          String   @id @default(cuid())
+  date        DateTime @db.Date
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id])
+  qty         Decimal  @db.Decimal(12, 3)
+  /// Сколько уже проведено в 1С документами «Выпуск продукции» (следующий документ — только разница)
+  postedQty   Decimal  @default(0) @db.Decimal(12, 3)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([date, productId])
+  @@index([date])
+}
+
 model ProductionSheet {
   id           String   @id @default(cuid())
   number       Int      @unique @default(autoincrement())
@@ -372,8 +426,11 @@ model ProductionSheet {
 model Settings {
   id            Int      @id @default(1)
   /// Время отсечки приёма заказов на следующий день, "HH:MM"
-  cutoffTime    String   @default("16:00")
+  cutoffTime    String   @default("20:00")
   minOrderSum   Decimal  @default(0) @db.Decimal(12, 2)
+  /// Доставка партнёрам: столько стоит, если сумма товаров меньше freeDeliveryFrom
+  deliveryFee      Decimal @default(250) @db.Decimal(12, 2)
+  freeDeliveryFrom Decimal @default(3000) @db.Decimal(12, 2)
   companyName   String   @default("BULO")
   phone         String?
   email         String?
@@ -398,8 +455,14 @@ model Settings {
   /// Акция «N-й кофе бесплатно»
   promoEnabled  Boolean  @default(true)
   promoEvery    Int      @default(7)
+  /// Неоплаченный резерв партнёра на завтра снимается в это время (товар возвращается в продажу)
+  paymentDeadline String  @default("21:00")
   /// Склад цеха в 1С — откуда списываются партнёрские заказы
   workshopWarehouseId String?
+  /// Ограничивать заказы партнёров выпуском цеха. Выкл — заказывают всё из ассортимента, цех печёт под заказы
+  partnerStockLimit Boolean @default(false)
+  /// Сводная накладная для цеха формируется сама после отсечки (и дозаказы — по мере одобрения)
+  autoSheet     Boolean  @default(true)
   updatedAt     DateTime @updatedAt
 }
 
@@ -488,6 +551,16 @@ model OneCDocument {
 }
 
 /// Контрагенты, загруженные из 1С, — админ сопоставляет с ними партнёров.
+/// Товар из выгрузки 1С (yarosDataGate /goods): справочник для привязки товаров BULO к GUID 1С
+model OneCProduct {
+  oneCId    String   @id
+  title     String
+  category  String?
+  measure   String?
+  price     Decimal? @db.Decimal(12, 2)
+  updatedAt DateTime @updatedAt
+}
+
 model OneCCounterparty {
   oneCId    String   @id
   name      String

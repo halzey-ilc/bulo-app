@@ -1,5 +1,5 @@
-import { Platform } from 'react-native';
-import { api, API_URL, ApiError, getToken } from './client';
+import { api } from './client';
+import { uploadImage } from './upload';
 import type {
   Address,
   AuthResponse,
@@ -13,6 +13,7 @@ import type {
   Order,
   OrderRules,
   OtpResponse,
+  PartnerDebt,
   PaymentInfo,
   PaymentMethod,
   PickupSlots,
@@ -91,44 +92,29 @@ export const Orders = {
     extra: { comment?: string; receivedBy?: string; cashReceived?: boolean } = {},
   ) => api.post<Order>(`/orders/${id}/status`, { status, ...extra }),
   /** Отметить, что деньги получены (наличные при выдаче/доставке). */
-  markPaid: (id: string, extra: { paymentMethod?: string; comment?: string } = {}) => api.post<Order>(`/orders/${id}/payment`, extra),
+  markPaid: (id: string, extra: { paymentMethod?: string; comment?: string; amount?: number } = {}) => api.post<Order>(`/orders/${id}/payment`, extra),
+  setFreeDelivery: (id: string, free: boolean) => api.post<Order>(`/orders/${id}/free-delivery`, { free }),
+  /** Нехватка в цеху: уменьшить позицию (0 — убрать) */
+  shortage: (id: string, productId: string, qty: number, reason?: string) =>
+    api.post<Order>(`/orders/${id}/shortage`, { productId, qty, reason }),
+  debt: (partnerId?: string) => api.get<PartnerDebt>(`/orders/debt${partnerId ? `?partnerId=${encodeURIComponent(partnerId)}` : ''}`),
+  /** Кабинет партнёра: долг, месяц, 6 месяцев, топ товаров, ближайшие поставки */
+  summary: (partnerId?: string) => api.get<PartnerSummary>(`/orders/summary${partnerId ? `?partnerId=${encodeURIComponent(partnerId)}` : ''}`),
   /** Подтвердить заказ после оплаты (админ, менеджер; бронь кофейни — ещё и кассир). */
-  confirm: (id: string, dto: { paymentMethod?: PaymentMethod; paid?: boolean; comment?: string } = {}) =>
+  /** Менеджер принимает заказ после 20:00 — товар резервируется */
+  accept: (id: string) => api.post<Order>(`/orders/${id}/accept`),
+  setPaymentMethod: (id: string, paymentMethod: PaymentMethod) => api.post<Order>(`/orders/${id}/payment-method`, { paymentMethod }),
+  confirm: (id: string, dto: { paymentMethod?: PaymentMethod; paid?: boolean; comment?: string; amount?: number } = {}) =>
     api.post<Order>(`/orders/${id}/confirm`, dto),
   payment: (id: string) => api.get<PaymentInfo>(`/orders/${id}/payment`),
-  /** «Я оплатил» — с фото чека или без */
-  claimPaid: (id: string, receipt?: { uri: string; mimeType?: string | null; fileName?: string | null; file?: Blob | null }) =>
-    receipt ? uploadForm<Order>(`/orders/${id}/paid`, receipt) : api.post<Order>(`/orders/${id}/paid`),
+  /** «Я оплатил» — только с чеком или скриншотом перевода */
+  claimPaid: (id: string, receipt: { uri: string; mimeType?: string | null; fileName?: string | null; file?: Blob | null }) =>
+    uploadImage<Order>(`/orders/${id}/paid`, receipt),
+  /** Сотрудник: оплата по чеку не найдена */
+  rejectPayment: (id: string, reason: string) => api.post<Order>(`/orders/${id}/payment/reject`, { reason }),
   loyalty: () => api.get<Loyalty>('/orders/loyalty'),
   tracking: (id: string) => api.get<Tracking>(`/orders/${id}/tracking`),
 };
-
-/** Отправка картинки multipart (поле file). */
-async function uploadForm<T>(path: string, img: { uri: string; mimeType?: string | null; fileName?: string | null; file?: Blob | null }): Promise<T> {
-  const form = new FormData();
-  const type = img.mimeType || (img.uri.endsWith('.png') ? 'image/png' : 'image/jpeg');
-  const name = img.fileName || `receipt.${type.includes('png') ? 'png' : 'jpg'}`;
-  if (Platform.OS === 'web') {
-    const blob = img.file ?? (await (await fetch(img.uri)).blob());
-    form.append('file', blob, name);
-  } else {
-    form.append('file', { uri: img.uri, name, type } as unknown as Blob);
-  }
-  const token = getToken();
-  let res: Response;
-  try {
-    res = await fetch(API_URL + path, {
-      method: 'POST',
-      headers: { Accept: 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-      body: form,
-    });
-  } catch {
-    throw new ApiError('Нет связи с сервером. Проверьте интернет', 0);
-  }
-  const body = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(typeof body?.message === 'string' ? body.message : 'Не удалось отправить фото', res.status, body);
-  return body as T;
-}
 
 export const Courier = {
   route: () => api.get<CourierRoute>('/courier/route'),
@@ -170,4 +156,77 @@ export const Production = {
   summary: (date: string) => api.get<ProductionSummary>(`/production/summary${qs({ date })}`),
   createSheet: (date: string) => api.post<ProductionSheet>('/production/sheets', { date }),
   sheet: (id: string) => api.get<ProductionSheet>(`/production/sheets/${id}`),
+  /** Выпуск цеха на дату: выпуск, резерв партнёров, остаток */
+  output: (date: string) => api.get<OutputDay>(`/production/output${qs({ date })}`),
+  setOutput: (date: string, productId: string, qty: number) =>
+    api.put<OutputStock>('/production/output', { date, productId, qty }),
+  postOutput: (date: string) => api.post<{ posted: number; documentId: string }>('/production/output/post', { date }),
+  /** Нехватка ингредиентов на дату и затронутые заказы */
+  issues: (date: string) => api.get<ProductionIssue[]>(`/production/issues${qs({ date })}`),
+  reportIssue: (dto: { date: string; productId: string; note: string; canMake?: number }) => api.post<{ id: string }>('/production/issues', dto),
+  resolveIssue: (id: string, resolution: string) => api.post(`/production/issues/${id}/resolve`, { resolution }),
 };
+
+export interface PartnerSummary {
+  today: string;
+  debt: PartnerDebt;
+  /** Заказы, которые ждут одобрения менеджера */
+  awaitingApproval: number;
+  month: {
+    month: string;
+    total: number;
+    orders: number;
+    avgCheck: number;
+    paid: number;
+    delivery: number;
+    prevTotal: number;
+    change: number | null;
+  };
+  byMonth: { month: string; total: number; orders: number }[];
+  topProducts: { productId: string; name: string; unit: string; qty: number; sum: number; photoUrl: string | null; orders: number }[];
+  upcoming: {
+    date: string;
+    orders: number;
+    total: number;
+    items: { id: string; number: number; status: OrderStatus; total: number; paid: boolean; paymentMethod: string | null }[];
+  }[];
+}
+
+export interface ProductionIssue {
+  id: string;
+  date: string;
+  productId: string;
+  product: string;
+  unit: string;
+  note: string;
+  canMake: number | null;
+  createdBy: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolution: string | null;
+  /** Всего заказано по затронутым заказам */
+  ordered: number;
+  orders: { id: string; number: number; partner: string; status: string; qty: number; unit: string }[];
+}
+
+export interface OutputStock {
+  output: number;
+  reserved: number;
+  left: number;
+}
+
+export interface OutputItem extends OutputStock {
+  productId: string;
+  name: string;
+  unit: string;
+  multiplicity: number;
+  category: string;
+  photoUrl: string | null;
+  unposted: number;
+}
+
+export interface OutputDay {
+  date: string;
+  items: OutputItem[];
+  totals: { output: number; reserved: number; left: number; unposted: number };
+}

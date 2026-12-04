@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "BULO",
+    "name": "bulo.factory",
     "slug": "bulo",
     "scheme": "bulo",
-    "version": "1.3.2",
+    "version": "1.4.2",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -37,13 +37,13 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "versionCode": 6
+      "versionCode": 9
     },
     "web": {
       "favicon": "./assets/favicon.png",
       "bundler": "metro",
       "output": "single",
-      "name": "BULO",
+      "name": "bulo.factory",
       "themeColor": "#E94F15",
       "backgroundColor": "#F9F5E6"
     },
@@ -71,7 +71,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "BULO показывает курьеру маршрут и передаёт получателю, где сейчас заказ."
+          "locationWhenInUsePermission": "BULO показывает курьеру маршрут и передаёт получателю, где сейчас заказ.",
+          "locationAlwaysAndWhenInUsePermission": "Пока курьер на линии, BULO передаёт получателям, где их заказ, даже при заблокированном экране.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true,
+          "isIosBackgroundLocationEnabled": true
         }
       ],
       [
@@ -93,7 +97,15 @@
       "typedRoutes": false
     },
     "extra": {
-      "eas": {}
-    }
+      "eas": {
+        "projectId": "bc8ccc6a-1ac7-44b6-ac4b-8b8ab32df6a6"
+      },
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      }
+    },
+    "owner": "tim12314141"
   }
 }

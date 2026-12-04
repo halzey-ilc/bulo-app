@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/dist
+**/.next
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+apps/mobile
+apps/api/uploads
+deploy/data
+deploy/keys
+deploy/.env
+deploy/api.env
+docs/screenshots

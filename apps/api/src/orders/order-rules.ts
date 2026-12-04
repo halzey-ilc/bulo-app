@@ -94,13 +94,28 @@ export const AWAITING_PRODUCTION: OrderStatus[] = ['APPROVED', 'PAID'];
 /** Подтверждённый заказ: уже ушёл в 1С и считается выручкой. */
 export const CONFIRMED_STATUSES: OrderStatus[] = ['APPROVED', 'PAID', 'IN_PRODUCTION', 'READY', 'SHIPPED', 'DELIVERED'];
 
-export const PAYMENT_METHODS = ['QR', 'BANK', 'CASH'] as const;
+/**
+ * QR — QR с суммой заказа; PARTIAL — частичная оплата, QR без суммы (остаток — в долг);
+ * CASH — наличные курьеру; CREDIT — в кредит, вся сумма в долг партнёра; BANK — перевод на расчётный счёт.
+ */
+export const PAYMENT_METHODS = ['QR', 'PARTIAL', 'CASH', 'CREDIT', 'BANK'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-/** Гость кофейни платит по QR или наличными на кассе; партнёр — ещё и на расчётный счёт. */
+/** Способы, где деньги приходят до подтверждения: подтверждение = «деньги пришли». */
+export const PREPAID_METHODS: readonly string[] = ['QR', 'BANK'];
+
+/** Гость кофейни платит по QR или наличными на кассе; партнёр — любым из пяти способов. */
 export function paymentAllowed(method: string, channel: OrderChannel): method is PaymentMethod {
   if (channel === 'CAFE') return method === 'QR' || method === 'CASH';
   return (PAYMENT_METHODS as readonly string[]).includes(method);
+}
+
+/** Доставка партнёру: бесплатно от freeFrom сом за товары или по решению менеджера, иначе — fee. */
+export function deliveryFeeFor(itemsTotal: number, s: { deliveryFee: unknown; freeDeliveryFrom: unknown }, free = false): number {
+  const fee = Number(s.deliveryFee);
+  const freeFrom = Number(s.freeDeliveryFrom);
+  if (free || !(fee > 0)) return 0;
+  return freeFrom > 0 && itemsTotal >= freeFrom ? 0 : fee;
 }
 
 /**

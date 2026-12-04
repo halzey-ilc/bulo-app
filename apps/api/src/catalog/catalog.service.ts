@@ -120,8 +120,9 @@ export class CatalogService {
     const ids = items.map((p) => p.id);
     let stock = new Map<string, number>();
     if (view.mode === 'cafe') stock = await this.stock.available(ids, view.warehouseId);
-    else if (view.date) {
-      // партнёры: выпуск цеха на дату минус резервы; нет выпуска — «нет в наличии»
+    else if (view.date && (await this.partnerStock.limited())) {
+      // партнёры (если включено ограничение): выпуск цеха на дату минус резервы; нет выпуска — «нет в наличии».
+      // По умолчанию ограничения нет — весь ассортимент доступен, цех печёт под заказы.
       for (const [id, s] of await this.partnerStock.forDate(view.date, ids)) stock.set(id, s.left);
     }
     return items.map(({ prices, ...p }) => {

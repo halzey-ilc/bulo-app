@@ -7,10 +7,12 @@
     "preview": {
       "distribution": "internal",
       "environment": "preview",
+      "env": { "EXPO_PUBLIC_API_URL": "https://92-5-89-69.sslip.io/api" },
       "android": { "buildType": "apk" }
     },
     "production": {
       "environment": "production",
+      "env": { "EXPO_PUBLIC_API_URL": "https://92-5-89-69.sslip.io/api" },
       "android": { "buildType": "app-bundle" }
     }
   }

@@ -267,6 +267,16 @@ export default function OrderDetail() {
             </>
           )}
           <Divider />
+          {order.channel === 'PARTNER' && (
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+              <T v="body" color={colors.textSoft}>
+                Доставка
+              </T>
+              <T v="bodyStrong" color={order.deliveryFee ? colors.text : colors.success}>
+                {order.deliveryFee ? money(order.deliveryFee) : 'бесплатно'}
+              </T>
+            </View>
+          )}
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <T v="h3">Итого</T>
             <T v="h3" color={colors.mango}>
@@ -274,6 +284,16 @@ export default function OrderDetail() {
             </T>
           </View>
         </Card>
+        {buyer && !!order.partnerDebt && order.partnerDebt.total > 0 && (
+          <Card style={{ gap: 4, backgroundColor: colors.dangerSoft }}>
+            <T v="bodyStrong" color={colors.danger}>
+              Долг по прошлым заказам: {money(order.partnerDebt.total)}
+            </T>
+            <T v="small" color={colors.danger}>
+              {order.partnerDebt.orders.map((d) => `№${d.number} — ${money(d.due)}`).join(', ')}. Оплатите менеджеру или курьеру наличными.
+            </T>
+          </Card>
+        )}
       </Screen>
 
       {(actions.length > 0 || buyer) && (

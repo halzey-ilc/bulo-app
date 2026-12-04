@@ -124,6 +124,7 @@ export default function RootLayout() {
             <Stack.Screen name="login" options={{ animation: 'slide_from_bottom' }} />
             <Stack.Screen name="onboarding" options={{ animation: 'fade', gestureEnabled: false }} />
             <Stack.Screen name="order-success" options={{ animation: 'fade', gestureEnabled: false }} />
+            <Stack.Screen name="pay/[id]" options={{ animation: 'fade', gestureEnabled: false }} />
           </Stack>
           </ErrorBoundary>
         )}

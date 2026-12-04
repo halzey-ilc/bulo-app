@@ -76,6 +76,6 @@ export class CatalogController {
   async info() {
     const s = await this.settings.get();
     const { qrPayload, workshopWarehouseId, ...rest } = s;
-    return { ...rest, minOrderSum: Number(s.minOrderSum) };
+    return { ...rest, minOrderSum: Number(s.minOrderSum), deliveryFee: Number(s.deliveryFee), freeDeliveryFrom: Number(s.freeDeliveryFrom) };
   }
 }

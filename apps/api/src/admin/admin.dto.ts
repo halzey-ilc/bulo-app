@@ -94,6 +94,8 @@ export class SettingsDto {
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Время в формате ЧЧ:ММ' }) cutoffTime?: string;
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Время в формате ЧЧ:ММ' }) paymentDeadline?: string;
   @IsOptional() @IsNumber() @Min(0) minOrderSum?: number;
+  @IsOptional() @IsNumber() @Min(0) deliveryFee?: number;
+  @IsOptional() @IsNumber() @Min(0) freeDeliveryFrom?: number;
   @IsOptional() @IsString() companyName?: string;
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @IsString() email?: string;
@@ -107,6 +109,10 @@ export class SettingsDto {
   /** Строка QR из банка (можно ссылкой https://bank.kg/...#0002...) */
   @IsOptional() @IsString() qrPayload?: string;
   @IsOptional() @IsBoolean() qrWithAmount?: boolean;
+  /** Ограничивать заказы партнёров выпуском цеха */
+  @IsOptional() @IsBoolean() partnerStockLimit?: boolean;
+  /** Сводная накладная для цеха — сама после отсечки */
+  @IsOptional() @IsBoolean() autoSheet?: boolean;
   @IsOptional() @IsString() bankName?: string;
   @IsOptional() @IsString() bankRecipient?: string;
   @IsOptional() @IsString() bankAccount?: string;

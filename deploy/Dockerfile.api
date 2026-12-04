@@ -1,0 +1,19 @@
+# API BULO (NestJS + Prisma). Сборка из корня репозитория: docker build -f deploy/Dockerfile.api .
+FROM node:22.12-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/admin/package.json apps/admin/
+COPY packages/shared/package.json packages/shared/
+RUN npm ci --workspace @bulo/api --workspace @bulo/shared --no-audit --no-fund
+COPY packages/shared packages/shared
+COPY apps/api apps/api
+RUN npm run build -w @bulo/shared \
+  && cd apps/api && npx prisma generate && npx nest build
+WORKDIR /app/apps/api
+ENV NODE_ENV=production TZ=Asia/Bishkek
+EXPOSE 4000
+# миграции базы при каждом запуске (ничего не делают, если база уже свежая)
+CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]

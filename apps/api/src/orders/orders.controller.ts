@@ -4,7 +4,7 @@ import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Public, Roles } from '../common/decorators';
 import { SettingsService } from '../common/settings.service';
 import { photoUpload, publicUrl } from '../common/upload';
-import { ConfirmDto, CreateOrderDto, PaymentDto, StatusDto, UpdateItemsDto, RejectPaymentDto, PaymentMethodDto } from './order-dto';
+import { ConfirmDto, CreateOrderDto, FreeDeliveryDto, ShortageDto, PaymentDto, StatusDto, UpdateItemsDto, RejectPaymentDto, PaymentMethodDto } from './order-dto';
 import { earliestDeliveryDate, isLateOrder } from './order-rules';
 import { OrdersService } from './orders.service';
 
@@ -29,7 +29,22 @@ export class OrdersController {
       paymentDeadline: s.paymentDeadline,
       promo: { enabled: s.promoEnabled, every: s.promoEvery },
       payment: { qr: !!s.qrPayload, bank: !!(s.bankAccount || s.bankName) },
+      delivery: { fee: Number(s.deliveryFee), freeFrom: Number(s.freeDeliveryFrom) },
     };
+  }
+
+  /** Долг партнёра (дебиторка): партнёр — свой, сотрудники — по partnerId. */
+  @Get('debt')
+  @Roles('PARTNER', 'ADMIN', 'MANAGER', 'ACCOUNTANT', 'COURIER')
+  debt(@CurrentUser() user: AuthUser, @Query('partnerId') partnerId?: string) {
+    return this.orders.debtFor(user, partnerId);
+  }
+
+  /** Кабинет партнёра: долг, покупки по месяцам, топ товаров, ближайшие поставки. */
+  @Get('summary')
+  @Roles('PARTNER', 'CLIENT', 'ADMIN', 'MANAGER', 'ACCOUNTANT')
+  summary(@CurrentUser() user: AuthUser, @Query('partnerId') partnerId?: string) {
+    return this.orders.partnerSummary(user, partnerId);
   }
 
   @Post()
@@ -128,6 +143,20 @@ export class OrdersController {
     return this.orders.accept(user, id);
   }
 
+  /** Менеджер делает доставку бесплатной (или возвращает платную по правилу 3000 сом). */
+  @Post(':id/free-delivery')
+  @Roles('ADMIN', 'MANAGER')
+  setFreeDelivery(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: FreeDeliveryDto) {
+    return this.orders.setFreeDelivery(user, id, dto.free);
+  }
+
+  /** Нехватка в цеху: менеджер уменьшает или убирает позицию в принятом заказе. */
+  @Post(':id/shortage')
+  @Roles('ADMIN', 'MANAGER')
+  shortage(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: ShortageDto) {
+    return this.orders.shortage(user, id, dto.productId, dto.qty, dto.reason);
+  }
+
   /** Оплата по чеку не найдена: заказ снова ждёт оплаты, покупатель видит причину. */
   @Post(':id/payment/reject')
   @Roles('ADMIN', 'MANAGER', 'ACCOUNTANT', 'CASHIER')
@@ -139,6 +168,6 @@ export class OrdersController {
   @Post(':id/payment')
   @Roles('ADMIN', 'MANAGER', 'ACCOUNTANT', 'CASHIER')
   markPaid(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: PaymentDto) {
-    return this.orders.markPaid(user, id, dto.paymentMethod, dto.comment);
+    return this.orders.markPaid(user, id, dto.paymentMethod, dto.comment, dto.amount);
   }
 }

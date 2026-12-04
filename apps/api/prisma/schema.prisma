@@ -235,6 +235,28 @@ model Product {
   orderItems OrderItem[]
   stocks     Stock[]
   outputs    ProductionOutput[]
+  issues     ProductionIssue[]
+}
+
+/// Цех: «не хватает ингредиента» по товару на дату. Менеджер решает по каждому заказу.
+model ProductionIssue {
+  id           String    @id @default(cuid())
+  date         DateTime  @db.Date
+  productId    String
+  product      Product   @relation(fields: [productId], references: [id])
+  /// чего не хватает — пишет цех
+  note         String
+  /// сколько всё-таки смогут испечь (null — не знают)
+  canMake      Decimal?  @db.Decimal(12, 3)
+  createdById  String?
+  createdBy    String?
+  createdAt    DateTime  @default(now())
+  resolvedAt   DateTime?
+  resolvedById String?
+  /// что решил менеджер
+  resolution   String?
+
+  @@index([date])
 }
 
 model PriceType {
@@ -295,9 +317,16 @@ model Order {
   total           Decimal     @db.Decimal(12, 2)
   rejectReason    String?
 
-  /// Способ оплаты: QR | BANK (расчётный счёт) | CASH (наличные). paidAt — когда деньги получены.
+  /// Способ оплаты: QR (QR с суммой) | PARTIAL (частично, QR без суммы) | CASH (наличные) | CREDIT (в кредит, в долг)
+  /// | BANK (расчётный счёт). paidAt — когда заказ оплачен полностью.
   paymentMethod   String?
   paidAt          DateTime?
+  /// Сколько уже получено, пока заказ оплачен не полностью (частичная оплата). Остаток — долг партнёра.
+  paidAmount      Decimal     @default(0) @db.Decimal(12, 2)
+  /// Платная доставка (входит в total). Бесплатно — от суммы Settings.freeDeliveryFrom или по решению менеджера.
+  deliveryFee     Decimal     @default(0) @db.Decimal(12, 2)
+  /// Менеджер сделал доставку бесплатной независимо от суммы
+  freeDelivery    Boolean     @default(false)
   paidById        String?
 
   /// Доставка. Как будет устроен курьер — уточняется; поле оставлено под него.
@@ -399,6 +428,9 @@ model Settings {
   /// Время отсечки приёма заказов на следующий день, "HH:MM"
   cutoffTime    String   @default("20:00")
   minOrderSum   Decimal  @default(0) @db.Decimal(12, 2)
+  /// Доставка партнёрам: столько стоит, если сумма товаров меньше freeDeliveryFrom
+  deliveryFee      Decimal @default(250) @db.Decimal(12, 2)
+  freeDeliveryFrom Decimal @default(3000) @db.Decimal(12, 2)
   companyName   String   @default("BULO")
   phone         String?
   email         String?
@@ -427,6 +459,10 @@ model Settings {
   paymentDeadline String  @default("21:00")
   /// Склад цеха в 1С — откуда списываются партнёрские заказы
   workshopWarehouseId String?
+  /// Ограничивать заказы партнёров выпуском цеха. Выкл — заказывают всё из ассортимента, цех печёт под заказы
+  partnerStockLimit Boolean @default(false)
+  /// Сводная накладная для цеха формируется сама после отсечки (и дозаказы — по мере одобрения)
+  autoSheet     Boolean  @default(true)
   updatedAt     DateTime @updatedAt
 }
 

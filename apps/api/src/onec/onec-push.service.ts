@@ -176,6 +176,7 @@ export class OneCPushService implements OnModuleInit, OnModuleDestroy {
       paymentMethod: o.paymentMethod,
       paidAt: o.paidAt,
       total: Number(o.total),
+      deliveryFee: Number(o.deliveryFee),
       buyer: o.partner
         ? {
             // 1С ищет контрагента по телефону, наименование берёт из nameOrg — оба должны быть всегда одинаковыми

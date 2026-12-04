@@ -40,10 +40,16 @@ export class OtpService {
       throw new HttpException('Слишком много кодов на этот номер. Попробуйте позже', HttpStatus.TOO_MANY_REQUESTS);
     }
     const code = String(randomInt(1000, 10000));
-    await this.prisma.otpCode.create({
+    const otp = await this.prisma.otpCode.create({
       data: { phone, purpose, codeHash: this.hash(phone, code), expiresAt: new Date(Date.now() + TTL_MS) },
     });
-    await this.sms.send(phone, `BULO: код подтверждения ${code}`);
+    try {
+      await this.sms.send(phone, `BULO: код подтверждения ${code}`);
+    } catch (e) {
+      // СМС не ушла — код не считаем выданным, чтобы можно было сразу запросить снова
+      await this.prisma.otpCode.delete({ where: { id: otp.id } }).catch(() => undefined);
+      throw e;
+    }
     return process.env.DEV_RETURN_OTP === 'true' ? { devCode: code } : {};
   }
 

@@ -1,0 +1,52 @@
+# Сервер BULO: база, API, веб-панель и Caddy (HTTPS-сертификат Let's Encrypt — автоматически).
+# Запуск на сервере из папки deploy: docker compose up -d --build
+# Рядом нужны: .env (DOMAIN, DB_PASSWORD), api.env (настройки API), keys/firebase-adminsdk.json.
+services:
+  db:
+    image: postgres:16.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bulo
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?нужен DB_PASSWORD в deploy/.env}
+      POSTGRES_DB: bulo
+    volumes:
+      - ./data/db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bulo -d bulo"]
+      interval: 5s
+      retries: 20
+
+  api:
+    build: { context: .., dockerfile: deploy/Dockerfile.api }
+    restart: unless-stopped
+    env_file: api.env
+    environment:
+      DATABASE_URL: postgresql://bulo:${DB_PASSWORD}@db:5432/bulo?schema=public
+      PUBLIC_URL: https://${DOMAIN:?нужен DOMAIN в deploy/.env}
+      PORT: "4000"
+      FCM_SERVICE_ACCOUNT: /keys/firebase-adminsdk.json
+    volumes:
+      - ./data/uploads:/app/apps/api/uploads
+      - ./keys:/keys:ro
+    depends_on:
+      db: { condition: service_healthy }
+
+  admin:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.admin
+      args: { NEXT_PUBLIC_API_URL: "https://${DOMAIN}/api" }
+    restart: unless-stopped
+    depends_on: [api]
+
+  caddy:
+    image: caddy:2.8.4-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: { DOMAIN: "${DOMAIN}" }
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      # веб-версия приложения (вне папки, которую перезаливает deploy-server.sh)
+      - ../../bulo-web:/srv/web:ro
+    depends_on: [api, admin]

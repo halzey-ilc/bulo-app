@@ -16,7 +16,7 @@ export function HandoverSheet({
   onClose,
   onDelivered,
 }: {
-  order: { orderId: string; number: number; partner: { name: string; contactName: string | null }; cashDue?: number | null } | null;
+  order: { orderId: string; number: number; partner: { name: string; contactName: string | null }; cashDue?: number | null; debt?: number } | null;
   onClose: () => void;
   onDelivered: (orderId: string) => void;
 }) {
@@ -93,6 +93,22 @@ export function HandoverSheet({
             <T v="small" color={colors.danger} center style={{ fontFamily: fonts.bold }}>
               {error}
             </T>
+          )}
+          {!!o?.debt && o.debt > 0 && (
+            <View style={[styles.cash, { backgroundColor: colors.dangerSoft }]}>
+              <Icon name="info" size={22} color={colors.danger} />
+              <View style={{ flex: 1 }}>
+                <T v="caption" color={colors.danger}>
+                  ДОЛГ ПО ПРОШЛЫМ ЗАКАЗАМ
+                </T>
+                <T v="h3" color={colors.danger}>
+                  {money(o.debt)}
+                </T>
+                <T v="small" color={colors.danger}>
+                  Напомните о долге. Если отдадут — передайте деньги менеджеру, он отметит оплату.
+                </T>
+              </View>
+            </View>
           )}
           {o?.cashDue ? (
             <>

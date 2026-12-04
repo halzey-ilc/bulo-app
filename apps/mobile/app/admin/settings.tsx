@@ -18,6 +18,8 @@ const KEYS = [
   'cutoffTime',
   'paymentDeadline',
   'minOrderSum',
+  'deliveryFee',
+  'freeDeliveryFrom',
   'companyName',
   'phone',
   'email',
@@ -35,13 +37,16 @@ const KEYS = [
   'promoEvery',
   'workshopWarehouseId',
 ] as const;
-type Form = Record<(typeof KEYS)[number], string> & { qrWithAmount: boolean; promoEnabled: boolean };
+type Form = Record<(typeof KEYS)[number], string> & { partnerStockLimit: boolean; autoSheet: boolean; promoEnabled: boolean };
 const toForm = (s: Settings): Form =>
   ({
     ...Object.fromEntries(KEYS.map((k) => [k, s[k] == null ? '' : String(s[k])])),
-    qrWithAmount: !!s.qrWithAmount,
+    partnerStockLimit: !!s.partnerStockLimit,
+    autoSheet: s.autoSheet !== false,
     promoEnabled: s.promoEnabled !== false,
   }) as Form;
+const NUM_KEYS: readonly string[] = ['minOrderSum', 'deliveryFee', 'freeDeliveryFrom'];
+const num = (v: string) => Number(v.replace(/\s/g, '').replace(',', '.'));
 const TIMES = ['16:00', '17:00', '18:00', '19:00', '20:00', '21:00'];
 
 export default function SettingsScreen() {
@@ -75,7 +80,7 @@ export default function SettingsScreen() {
   }
 
   const base = toForm(s.data);
-  const dirty = KEYS.some((k) => f[k] !== base[k]) || f.qrWithAmount !== base.qrWithAmount || f.promoEnabled !== base.promoEnabled;
+  const dirty = KEYS.some((k) => f[k] !== base[k]) || f.partnerStockLimit !== base.partnerStockLimit || f.autoSheet !== base.autoSheet || f.promoEnabled !== base.promoEnabled;
   const set = (k: (typeof KEYS)[number]) => (v: string) => setF({ ...f, [k]: v });
   const timeOk = /^([01]\d|2[0-3]):[0-5]\d$/.test(f.cutoffTime);
   const sum = Number(f.minOrderSum.replace(/\s/g, '').replace(',', '.'));
@@ -84,11 +89,13 @@ export default function SettingsScreen() {
   const save = async () => {
     if (!timeOk) return toast.error('Время в формате ЧЧ:ММ');
     if (!(sum >= 0)) return toast.error('Минимальная сумма — число');
+    if (!(num(f.deliveryFee) >= 0) || !(num(f.freeDeliveryFrom) >= 0)) return toast.error('Доставка: суммы — числа');
     if (!(every >= 2)) return toast.error('Акция: каждый N-й кофе, N от 2');
     const dto: Partial<Settings> = {};
     for (const k of KEYS)
-      if (f[k] !== base[k]) (dto as Record<string, unknown>)[k] = k === 'minOrderSum' ? sum : k === 'promoEvery' ? every : f[k].trim();
-    if (f.qrWithAmount !== base.qrWithAmount) dto.qrWithAmount = f.qrWithAmount;
+      if (f[k] !== base[k]) (dto as Record<string, unknown>)[k] = NUM_KEYS.includes(k) ? num(f[k]) : k === 'promoEvery' ? every : f[k].trim();
+    if (f.partnerStockLimit !== base.partnerStockLimit) dto.partnerStockLimit = f.partnerStockLimit;
+    if (f.autoSheet !== base.autoSheet) dto.autoSheet = f.autoSheet;
     if (f.promoEnabled !== base.promoEnabled) dto.promoEnabled = f.promoEnabled;
     setBusy(true);
     try {
@@ -122,15 +129,7 @@ export default function SettingsScreen() {
             autoCorrect={false}
             multiline
             placeholder="https://optimabank.kg/…#000201…"
-            hint={f.qrPayload ? 'Гостям и партнёрам показываем этот QR с номером заказа' : 'Без QR оплатить можно наличными или на счёт'}
-          />
-          <ToggleRow
-            title="Подставлять сумму в QR"
-            subtitle="Покупателю не нужно вводить сумму. Включите после проверки в приложении банка"
-            value={f.qrWithAmount}
-            onChange={(v) => setF({ ...f, qrWithAmount: v })}
-            disabled={ro}
-            icon="qr"
+            hint={f.qrPayload ? 'Гостям и партнёрам показываем этот QR с суммой заказа — в банке остаётся нажать «Оплатить»' : 'Без QR оплатить можно наличными или на счёт'}
           />
           <Field label="Получатель" value={f.bankRecipient} onChangeText={set('bankRecipient')} editable={!ro} placeholder="ОсОО «…»" />
           <Field label="Банк" value={f.bankName} onChangeText={set('bankName')} editable={!ro} placeholder="ОАО «Оптима Банк»" />
@@ -185,8 +184,24 @@ export default function SettingsScreen() {
             </View>
           )}
           <T v="small" color={colors.textMuted}>
-            До {timeOk ? f.cutoffTime : '…'} заказ сразу резервирует товар из выпуска цеха. Позже — ждёт, пока его примет менеджер.
+            Заказы на завтра принимаются до {timeOk ? f.cutoffTime : '…'}. Позже — ждут, пока их примет менеджер.
           </T>
+          <ToggleRow
+            title="Накладная в цех автоматически"
+            subtitle="Оплаченный или одобренный заказ партнёра сам уходит в цех накладной в течение минуты"
+            value={f.autoSheet}
+            onChange={(v) => setF({ ...f, autoSheet: v })}
+            disabled={ro}
+            icon="doc"
+          />
+          <ToggleRow
+            title="Ограничивать заказы выпуском цеха"
+            subtitle="Выкл: партнёры заказывают всё из ассортимента, цех печёт под заказы. Вкл: только то, что цех внёс в выпуск"
+            value={f.partnerStockLimit}
+            onChange={(v) => setF({ ...f, partnerStockLimit: v })}
+            disabled={ro}
+            icon="box"
+          />
           <Field
             label="Неоплаченный резерв снимается в"
             value={f.paymentDeadline}
@@ -198,6 +213,8 @@ export default function SettingsScreen() {
             hint="Заказ на завтра без оплаты к этому времени отменяется, товар возвращается в продажу"
           />
           <Field label="Минимальная сумма заказа, сом" value={f.minOrderSum} onChangeText={(v) => set('minOrderSum')(v.replace(/[^\d.,]/g, ''))} editable={!ro} keyboardType="decimal-pad" hint={sum >= 0 ? `Сейчас: ${money(sum) || '0 сом'}` : undefined} />
+          <Field label="Доставка партнёрам, сом" value={f.deliveryFee} onChangeText={(v) => set('deliveryFee')(v.replace(/[^\d.,]/g, ''))} editable={!ro} keyboardType="decimal-pad" hint="Прибавляется к заказу, если товаров меньше, чем на сумму ниже. 0 — доставка всегда бесплатная" />
+          <Field label="Бесплатная доставка от, сом" value={f.freeDeliveryFrom} onChangeText={(v) => set('freeDeliveryFrom')(v.replace(/[^\d.,]/g, ''))} editable={!ro} keyboardType="decimal-pad" hint="Менеджер может сделать доставку бесплатной и в любом заказе" />
         </Group>
 
         <Label>Компания и контакты</Label>

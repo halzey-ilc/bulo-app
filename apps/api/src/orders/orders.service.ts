@@ -27,6 +27,9 @@ import {
   canConfirm,
   canTransition,
   checkDeliveryDate,
+  CONFIRMED_STATUSES,
+  deliveryFeeFor,
+  PREPAID_METHODS,
   isLateOrder,
   checkMultiplicity,
   EDITABLE_STATUSES,
@@ -58,8 +61,10 @@ const WORKSHOP_STATUSES: OrderStatus[] = [...AWAITING_PRODUCTION, 'IN_PRODUCTION
 
 export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   QR: 'QR-код',
-  BANK: 'Расчётный счёт',
+  PARTIAL: 'Частичная оплата',
   CASH: 'Наличные',
+  CREDIT: 'В кредит',
+  BANK: 'Расчётный счёт',
 };
 
 @Injectable()
@@ -234,11 +239,15 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!address) throw new BadRequestException('Добавьте адрес доставки');
 
     const priceTypeId = await this.defaultPriceTypeId(user.partner?.priceTypeId ?? null);
-    const { lines, total } = await this.priceItems(priceTypeId, dto.items, null);
+    const { lines, total: itemsTotal } = await this.priceItems(priceTypeId, dto.items, null);
     const minSum = Number(settings.minOrderSum);
-    if (total < minSum) {
-      throw new BadRequestException(`Минимальная сумма заказа — ${minSum} сом, у вас ${total} сом`);
+    if (itemsTotal < minSum) {
+      throw new BadRequestException(`Минимальная сумма заказа — ${minSum} сом, у вас ${itemsTotal} сом`);
     }
+    // доставка: меньше 3000 сом за товары — платная (250 сом), от 3000 — бесплатно
+    const deliveryFee = deliveryFeeFor(itemsTotal, settings);
+    const total = round2(itemsTotal + deliveryFee);
+    const feeNote = deliveryFee > 0 ? `. Доставка ${deliveryFee} сом` : '';
     const twin = await this.recentTwin(user.id, total, lines);
     if (twin) return serializeOrder(twin);
 
@@ -261,14 +270,15 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         comment: dto.comment,
         paymentMethod: method,
         total,
+        deliveryFee,
         items: { create: lines },
         history: {
           create: {
             to: 'NEW',
             userId: user.id,
             comment: late
-              ? `После ${settings.cutoffTime}: ждёт решения менеджера. Оплата: ${PAYMENT_LABELS[method]}`
-              : `Товар зарезервирован. Оплата: ${PAYMENT_LABELS[method]}`,
+              ? `После ${settings.cutoffTime}: ждёт решения менеджера. Оплата: ${PAYMENT_LABELS[method]}${feeNote}`
+              : `Товар зарезервирован. Оплата: ${PAYMENT_LABELS[method]}${feeNote}`,
           },
         },
       },
@@ -279,6 +289,13 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       await this.notifications.toRoles(['ADMIN', 'MANAGER'], {
         title: `Заказ №${order.number} после ${settings.cutoffTime} — примите или отклоните`,
         body: `${order.partner!.name} — ${total} сом на ${dto.deliveryDate}. Товар не зарезервирован, пока вы не примете`,
+        orderId: order.id,
+      });
+    } else if (method === 'CASH' || method === 'CREDIT') {
+      // наличные и кредит — без денег вперёд: заказ идёт дальше только после одобрения менеджера или админа
+      await this.notifications.toRoles(['ADMIN', 'MANAGER'], {
+        title: `Заказ №${order.number}: ${method === 'CASH' ? 'наличными' : 'в кредит'} — одобрите`,
+        body: `${order.partner!.name} — ${total} сом на ${dto.deliveryDate}. Без одобрения заказ не уйдёт в цех. Резерв снимется в ${settings.paymentDeadline}`,
         orderId: order.id,
       });
     } else {
@@ -426,9 +443,14 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       const s = await this.settings.get();
       if (s.promoEnabled) guestLoyalty = loyaltyCard(await this.coffeeCount(order.createdById), s.promoEvery);
     }
+    // долг партнёра по прошлым заказам (без этого): видят партнёр, менеджер, бухгалтер и курьер
+    const partnerDebt = order.partnerId ? await this.debt(order.partnerId, order.id) : null;
     return {
       ...serializeOrder(order),
       guestLoyalty,
+      partnerDebt,
+      canSetFreeDelivery:
+        order.channel === 'PARTNER' && !order.paidAt && !['REJECTED', 'CANCELLED', 'DELIVERED'].includes(order.status) && ['ADMIN', 'MANAGER'].includes(user.role),
       actions: allowedTransitions(order.status, user.role, order.channel),
       canConfirm: order.status === 'NEW' && !order.confirmedAt && canConfirm(user.role, order.channel),
       canMarkPaid:
@@ -443,12 +465,16 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     const order = await this.prisma.order.findFirst({ where: this.scope(user, { id }) });
     if (!order) throw new NotFoundException('Заказ не найден');
     const s = await this.settings.get();
-    const amount = Number(order.total);
+    // к оплате — остаток (при частичной оплате часть уже пришла)
+    const amount = round2(Number(order.total) - Number(order.paidAmount));
+    // «QR с фиксированной суммой» — сумма заказа уже в QR; «частичный платёж» — простой QR, сумму вводит покупатель
+    // сумма всегда вшита в QR: в MBank, О!Деньги и др. остаётся только нажать «Оплатить»
+    const withAmount = order.paymentMethod !== 'PARTIAL';
     let qr: string | null = null;
     let qrImage: string | null = null;
     if (s.qrPayload) {
       try {
-        qr = buildPaymentQr(s.qrPayload, amount, s.qrWithAmount);
+        qr = buildPaymentQr(s.qrPayload, amount, withAmount);
         qrImage = await QRCode.toDataURL(qr, { margin: 1, width: 640, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#FFFFFF' } });
       } catch (e) {
         this.logger.warn(`QR не собран: ${(e as Error).message}`);
@@ -462,7 +488,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       paidAt: order.paidAt,
       claimedAt: order.paymentClaimedAt,
       receiptUrl: order.receiptUrl,
-      qr: qr ? { value: qr, image: qrImage, withAmount: s.qrWithAmount, recipient: s.companyName } : null,
+      qr: qr ? { value: qr, image: qrImage, withAmount, recipient: s.companyName } : null,
       bank:
         s.bankAccount || s.bankName
           ? {
@@ -503,7 +529,12 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (!order) throw new NotFoundException('Заказ не найден');
     if (order.paidAt) throw new BadRequestException('Оплата уже подтверждена');
     if (order.status === 'REJECTED' || order.status === 'CANCELLED') throw new BadRequestException('Заказ отменён');
-    if (order.paymentMethod === 'CASH') throw new BadRequestException('Этот заказ оплачивается наличными при получении');
+    // наличные и кредит: по QR можно погасить долг — когда кредит одобрен или заказ уже доставлен без оплаты
+    const debtRepay =
+      order.channel === 'PARTNER' &&
+      ((order.paymentMethod === 'CREDIT' && !!order.confirmedAt) || (order.paymentMethod === 'CASH' && order.status === 'DELIVERED'));
+    if (order.paymentMethod === 'CASH' && !debtRepay) throw new BadRequestException('Этот заказ оплачивается наличными при получении');
+    if (order.paymentMethod === 'CREDIT' && !debtRepay) throw new BadRequestException('Кредит ещё не одобрен менеджером — оплачивать пока не нужно');
     // строго: без чека или скриншота перевода сотрудник не может сверить оплату
     if (!receiptUrl) throw new BadRequestException('Приложите чек или скриншот перевода из приложения банка');
     const updated = await this.prisma.order.update({
@@ -525,7 +556,10 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     });
     await this.notifications.toRoles(order.channel === 'CAFE' ? ['ADMIN', 'MANAGER', 'CASHIER'] : ['ADMIN', 'MANAGER', 'ACCOUNTANT'], {
       title: `Оплата по №${order.number} — проверьте`,
-      body: `${buyerName(order)} оплатил ${Number(order.total)} сом, чек приложен. Сверьте поступление и подтвердите заказ`,
+      body:
+        order.paymentMethod === 'PARTIAL'
+          ? `${buyerName(order)} оплатил часть заказа на ${Number(order.total)} сом, чек приложен. Сверьте сумму и подтвердите — остаток уйдёт в долг`
+          : `${buyerName(order)} оплатил ${Number(order.total)} сом, чек приложен. Сверьте поступление и подтвердите заказ`,
       orderId: id,
     });
     return serializeOrder(updated);
@@ -543,8 +577,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
 
     const method = (dto.paymentMethod ?? order.paymentMethod ?? 'CASH') as PaymentMethod;
     if (!paymentAllowed(method, order.channel)) throw new BadRequestException('Этот способ оплаты здесь не принимается');
-    // QR и перевод подтверждаем, когда деньги пришли; наличные — когда отдадут при выдаче/доставке
-    const paidNow = method !== 'CASH' || dto.paid === true;
+    // QR и перевод подтверждаем, когда деньги пришли; наличные — когда отдадут при выдаче/доставке;
+    // частичная оплата — пришла часть (amount), остаток в долг; в кредит — вся сумма в долг
+    const total = Number(order.total);
+    const part = method === 'PARTIAL' && dto.amount != null ? round2(Math.min(Math.max(dto.amount, 0), total)) : null;
+    const paidNow = dto.paid ?? (PREPAID_METHODS.includes(method) || (part != null && part >= total));
     // заказ после 20:00 ещё без резерва — подтверждение его принимает (если товар не разобрали)
     if (order.channel === 'PARTNER' && !order.reservedAt) await this.reserve(id, user);
     // товар мог закончиться, а подарок по акции — уже не положен (карта изменилась), пока бронь ждала
@@ -560,17 +597,22 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         confirmedById: user.id,
         paymentMethod: method,
         paymentIssue: null,
-        ...(paidNow ? { paidAt: now, paidById: user.id } : {}),
+        ...(paidNow ? { paidAt: now, paidById: user.id, paidAmount: total } : part != null ? { paidAmount: part } : {}),
       },
     });
     if (claimed.count !== 1) throw new BadRequestException('Заказ уже подтвердил другой сотрудник');
+    const waitNote: Record<string, string> = {
+      CASH: 'Подтверждён, оплата наличными при получении',
+      CREDIT: `Подтверждён в кредит — ${total} сом в долг партнёра`,
+      PARTIAL: part != null ? `Получено ${part} сом, остаток ${round2(total - part)} сом — в долг` : 'Подтверждён, частичная оплата — остаток в долг',
+    };
     await this.prisma.orderStatusHistory.create({
       data: {
         orderId: id,
         from: 'NEW',
         to: 'PAID',
         userId: user.id,
-        comment: dto.comment ?? (paidNow ? `Оплата получена: ${PAYMENT_LABELS[method]}` : 'Подтверждён, оплата наличными при получении'),
+        comment: dto.comment ?? (paidNow ? `Оплата получена: ${PAYMENT_LABELS[method]}` : (waitNote[method] ?? 'Подтверждён, ждём оплату')),
       },
     });
     const updated = await this.prisma.order.findUniqueOrThrow({ where: { id }, include: orderInclude });
@@ -581,7 +623,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     if (order.channel === 'PARTNER') {
       await this.notifications.toUsers([order.createdById], {
         title: `Заказ №${order.number} подтверждён`,
-        body: paidNow ? 'Оплата получена — заказ передан в цех' : 'Заказ передан в цех, оплата наличными при доставке',
+        body: paidNow
+          ? 'Оплата получена — заказ передан в цех'
+          : method === 'CASH'
+            ? 'Заказ передан в цех, оплата наличными при доставке'
+            : 'Заказ передан в цех. Неоплаченная сумма записана в ваш долг',
         orderId: id,
       });
       await this.notifications.toRoles(['WORKSHOP'], {
@@ -612,7 +658,11 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       order.channel === 'CAFE' && order.branch
         ? order.branch.priceTypeId
         : await this.defaultPriceTypeId(order.partner?.priceTypeId ?? null);
-    const { lines, total } = await this.priceItems(priceTypeId, items, await this.stock.warehouseFor(order));
+    const priced = await this.priceItems(priceTypeId, items, await this.stock.warehouseFor(order));
+    const lines = priced.lines;
+    // доставка пересчитывается по новой сумме товаров (если менеджер не сделал её бесплатной)
+    const deliveryFee = order.channel === 'PARTNER' ? deliveryFeeFor(priced.total, await this.settings.get(), order.freeDelivery) : 0;
+    const total = round2(priced.total + deliveryFee);
     const updated = await this.prisma.$transaction(async (tx) => {
       // резерв пересчитывается: новый состав должен уместиться в остаток (без учёта этого же заказа)
       if (order.channel === 'PARTNER' && order.reservedAt) {
@@ -623,6 +673,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
         where: { id },
         data: {
           total,
+          deliveryFee,
           discount: 0,
           freeCoffees: 0,
           items: { create: lines },
@@ -656,6 +707,61 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     return serializeOrder(updated);
   }
 
+  /**
+   * Нехватка в цеху (нет ингредиента): менеджер уменьшает позицию в уже принятом заказе или убирает её.
+   * Работает и после подтверждения — до отгрузки. Сумма и доставка пересчитываются, партнёр получает уведомление.
+   * В 1С изменённый состав уйдёт документом реализации при отгрузке.
+   */
+  async shortage(user: AuthUser, id: string, productId: string, qty: number, reason?: string) {
+    const order = await this.prisma.order.findUnique({ where: { id }, include: { items: true } });
+    if (!order) throw new NotFoundException('Заказ не найден');
+    if (order.channel !== 'PARTNER') throw new BadRequestException('Только для заказов партнёров');
+    if (['SHIPPED', 'DELIVERED', 'REJECTED', 'CANCELLED'].includes(order.status)) {
+      throw new BadRequestException('Заказ уже отгружен или закрыт — состав менять нельзя');
+    }
+    const item = order.items.find((i) => i.productId === productId);
+    if (!item) throw new BadRequestException('Этой позиции нет в заказе');
+    const was = Number(item.qty);
+    if (!(qty >= 0) || qty >= was) throw new BadRequestException(`Новое количество должно быть меньше ${was}`);
+    if (qty === 0 && order.items.length === 1) {
+      throw new BadRequestException('Это единственная позиция — отклоните заказ целиком');
+    }
+    const price = Number(item.price);
+    const itemsTotal = round2(order.items.reduce((s, i) => s + (i.id === item.id ? qty * price : Number(i.sum)), 0));
+    const deliveryFee = deliveryFeeFor(itemsTotal, await this.settings.get(), order.freeDelivery);
+    const total = round2(itemsTotal + deliveryFee);
+    const overpaid = order.paidAt ? round2(Number(order.paidAmount) - total) : 0;
+    const why = reason?.trim() || 'нет ингредиента в цеху';
+    const change = qty === 0 ? `«${item.name}» убран из заказа` : `«${item.name}»: ${was} → ${qty} ${item.unit}`;
+    const updated = await this.prisma.order.update({
+      where: { id },
+      data: {
+        total,
+        deliveryFee,
+        items:
+          qty === 0
+            ? { delete: { id: item.id } }
+            : { update: { where: { id: item.id }, data: { qty, sum: round2(qty * price) } } },
+        history: {
+          create: {
+            from: order.status,
+            to: order.status,
+            userId: user.id,
+            comment: `${change} (${why}). Новая сумма ${total} сом${overpaid > 0 ? `. Переплата ${overpaid} сом — вернуть или зачесть` : ''}`,
+          },
+        },
+      },
+      include: orderInclude,
+    });
+    await this.audit.log(user.id, 'order.shortage', 'Order', id, { productId, was, now: qty, reason: why });
+    await this.notifications.toUsers([order.createdById], {
+      title: `Заказ №${order.number}: изменение`,
+      body: `${change} — ${why}. Новая сумма: ${total} сом${overpaid > 0 ? `. Переплату ${overpaid} сом вернём или зачтём` : ''}`,
+      orderId: id,
+    });
+    return serializeOrder(updated);
+  }
+
   async changeStatus(user: AuthUser, id: string, dto: StatusDto) {
     const order = await this.prisma.order.findFirst({ where: this.scope(user, { id }) });
     if (!order) throw new NotFoundException('Заказ не найден');
@@ -671,7 +777,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Отметить, что деньги получены (наличные при доставке/выдаче или запоздалый перевод). */
-  async markPaid(user: AuthUser, id: string, paymentMethod?: string, comment?: string) {
+  async markPaid(user: AuthUser, id: string, paymentMethod?: string, comment?: string, amount?: number) {
     const order = await this.prisma.order.findFirst({ where: this.scope(user, { id }) });
     if (!order) throw new NotFoundException('Заказ не найден');
     // кассир отмечает оплату только броней кофейни, оптовые заказы — админ, менеджер, бухгалтер
@@ -681,14 +787,49 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     }
     if (order.paidAt) throw new BadRequestException('Оплата уже отмечена');
     const method = paymentMethod && paymentAllowed(paymentMethod, order.channel) ? paymentMethod : undefined;
+    const total = Number(order.total);
+    const left = round2(total - Number(order.paidAmount));
+    // пришла только часть долга по заказу: копим paidAmount, заказ остаётся неоплаченным
+    const partial = amount != null && amount > 0 && amount < left;
     // неподтверждённый заказ — подтверждаем вместе с оплатой
     if (order.status === 'NEW' && !order.confirmedAt) {
+      if (partial) return this.confirm(user, id, { paymentMethod: 'PARTIAL', amount: round2(Number(order.paidAmount) + amount), comment });
       return this.confirm(user, id, { paymentMethod: method as PaymentMethod | undefined, paid: true, comment });
+    }
+    if (partial) {
+      const paidAmount = round2(Number(order.paidAmount) + amount);
+      const claimed = await this.prisma.order.updateMany({
+        where: { id, paidAt: null, paidAmount: order.paidAmount },
+        data: { paidAmount, paymentIssue: null },
+      });
+      if (claimed.count !== 1) throw new BadRequestException('Оплату только что отметил другой сотрудник — обновите заказ');
+      await this.prisma.orderStatusHistory.create({
+        data: {
+          orderId: id,
+          from: order.status,
+          to: order.status,
+          userId: user.id,
+          comment: comment || `Получено ${amount} сом, осталось ${round2(total - paidAmount)} сом`,
+        },
+      });
+      await this.audit.log(user.id, 'order.paid_part', 'Order', id, { amount, paidAmount });
+      await this.notifications.toUsers([order.createdById], {
+        title: `Заказ №${order.number}`,
+        body: `Получено ${amount} сом. Осталось оплатить ${round2(total - paidAmount)} сом`,
+        orderId: id,
+      });
+      return serializeOrder(await this.prisma.order.findUniqueOrThrow({ where: { id }, include: orderInclude }));
     }
     // атомарно: повторное нажатие не создаст вторую отметку
     const claimed = await this.prisma.order.updateMany({
       where: { id, paidAt: null },
-      data: { paidAt: new Date(), paidById: user.id, paymentMethod: method ?? order.paymentMethod ?? 'CASH', paymentIssue: null },
+      data: {
+        paidAt: new Date(),
+        paidById: user.id,
+        paidAmount: total,
+        paymentMethod: method ?? order.paymentMethod ?? 'CASH',
+        paymentIssue: null,
+      },
     });
     if (claimed.count !== 1) throw new BadRequestException('Оплата уже отмечена');
     await this.prisma.orderStatusHistory.create({
@@ -701,6 +842,174 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       body: 'Оплата получена. Спасибо!',
       orderId: id,
     });
+    return serializeOrder(updated);
+  }
+
+  /**
+   * Долг партнёра (дебиторка): подтверждённые, но не оплаченные полностью заказы — остаток к оплате.
+   * Сюда попадают «в кредит», недоплата при частичной оплате и наличные, которые ещё не получены.
+   */
+  async debt(partnerId: string, exceptOrderId?: string) {
+    const rows = await this.prisma.order.findMany({
+      where: {
+        partnerId,
+        status: { in: CONFIRMED_STATUSES },
+        paidAt: null,
+        ...(exceptOrderId ? { id: { not: exceptOrderId } } : {}),
+      },
+      select: { id: true, number: true, total: true, paidAmount: true, deliveryDate: true, paymentMethod: true },
+      orderBy: { deliveryDate: 'asc' },
+    });
+    const orders = rows
+      .map((o) => ({
+        id: o.id,
+        number: o.number,
+        deliveryDate: fromDbDate(o.deliveryDate),
+        paymentMethod: o.paymentMethod,
+        due: round2(Number(o.total) - Number(o.paidAmount)),
+      }))
+      .filter((o) => o.due > 0);
+    return { total: round2(orders.reduce((s, o) => s + o.due, 0)), orders };
+  }
+
+  async debtFor(user: AuthUser, partnerId?: string) {
+    if (user.partnerId && !isStaff(user)) return this.debt(user.partnerId);
+    if (!partnerId) throw new BadRequestException('Укажите партнёра');
+    return this.debt(partnerId);
+  }
+
+  /**
+   * Кабинет партнёра: долг, покупки за месяц и за 6 месяцев, средний чек, топ товаров за 90 дней,
+   * ближайшие поставки по дням. Партнёр — свой, сотрудники — по partnerId.
+   */
+  async partnerSummary(user: AuthUser, partnerId?: string) {
+    const pid = user.partnerId && !isStaff(user) ? user.partnerId : partnerId;
+    if (!pid) throw new BadRequestException('Укажите партнёра');
+    const { date: today } = localNow();
+    const monthKey = (d: string) => d.slice(0, 7);
+    const months: string[] = [];
+    {
+      let y = Number(today.slice(0, 4));
+      let m = Number(today.slice(5, 7));
+      for (let i = 0; i < 6; i++) {
+        months.unshift(`${y}-${String(m).padStart(2, '0')}`);
+        m -= 1;
+        if (m === 0) {
+          m = 12;
+          y -= 1;
+        }
+      }
+    }
+    const from = `${months[0]}-01`;
+    const top90 = addDays(today, -90);
+    const [done, active, debt, awaiting] = await Promise.all([
+      this.prisma.order.findMany({
+        where: { partnerId: pid, status: { in: CONFIRMED_STATUSES }, deliveryDate: { gte: toDbDate(from) } },
+        select: {
+          total: true,
+          deliveryFee: true,
+          deliveryDate: true,
+          paidAt: true,
+          items: { select: { productId: true, name: true, unit: true, qty: true, sum: true, product: { select: { photoUrl: true } } } },
+        },
+      }),
+      this.prisma.order.findMany({
+        where: { partnerId: pid, status: { in: ['NEW', 'APPROVED', 'PAID', 'IN_PRODUCTION', 'READY', 'SHIPPED'] }, deliveryDate: { gte: toDbDate(today) } },
+        select: { id: true, number: true, status: true, total: true, deliveryDate: true, paidAt: true, paymentMethod: true },
+        orderBy: [{ deliveryDate: 'asc' }, { number: 'asc' }],
+      }),
+      this.debt(pid),
+      this.prisma.order.count({ where: { partnerId: pid, status: 'NEW', confirmedAt: null } }),
+    ]);
+
+    const byMonth = months.map((m) => {
+      const list = done.filter((o) => monthKey(fromDbDate(o.deliveryDate)) === m);
+      return { month: m, total: round2(list.reduce((s, o) => s + Number(o.total), 0)), orders: list.length };
+    });
+    const cur = byMonth[byMonth.length - 1];
+    const prev = byMonth[byMonth.length - 2];
+    const curList = done.filter((o) => monthKey(fromDbDate(o.deliveryDate)) === cur.month);
+    const paidThisMonth = round2(curList.filter((o) => o.paidAt).reduce((s, o) => s + Number(o.total), 0));
+    const deliveryThisMonth = round2(curList.reduce((s, o) => s + Number(o.deliveryFee), 0));
+
+    const top = new Map<string, { productId: string; name: string; unit: string; qty: number; sum: number; photoUrl: string | null; orders: number }>();
+    for (const o of done) {
+      if (fromDbDate(o.deliveryDate) < top90) continue;
+      for (const i of o.items) {
+        const t = top.get(i.productId) ?? { productId: i.productId, name: i.name, unit: i.unit, qty: 0, sum: 0, photoUrl: i.product.photoUrl, orders: 0 };
+        t.qty = Math.round((t.qty + Number(i.qty)) * 1000) / 1000;
+        t.sum = round2(t.sum + Number(i.sum));
+        t.orders += 1;
+        top.set(i.productId, t);
+      }
+    }
+
+    const days = new Map<string, { date: string; orders: number; total: number; items: { id: string; number: number; status: OrderStatus; total: number; paid: boolean; paymentMethod: string | null }[] }>();
+    for (const o of active) {
+      const d = fromDbDate(o.deliveryDate);
+      const day = days.get(d) ?? { date: d, orders: 0, total: 0, items: [] };
+      day.orders += 1;
+      day.total = round2(day.total + Number(o.total));
+      day.items.push({ id: o.id, number: o.number, status: o.status, total: Number(o.total), paid: !!o.paidAt, paymentMethod: o.paymentMethod });
+      days.set(d, day);
+    }
+
+    return {
+      today,
+      debt,
+      awaitingApproval: awaiting,
+      month: {
+        month: cur.month,
+        total: cur.total,
+        orders: cur.orders,
+        avgCheck: cur.orders ? round2(cur.total / cur.orders) : 0,
+        paid: paidThisMonth,
+        delivery: deliveryThisMonth,
+        prevTotal: prev.total,
+        /** изменение к прошлому месяцу, % (null — в прошлом месяце не было покупок) */
+        change: prev.total > 0 ? Math.round(((cur.total - prev.total) / prev.total) * 100) : null,
+      },
+      byMonth,
+      topProducts: [...top.values()].sort((a, b) => b.sum - a.sum).slice(0, 8),
+      upcoming: [...days.values()].slice(0, 7),
+    };
+  }
+
+  /** Менеджер делает доставку бесплатной или возвращает правило «250 сом до 3000». */
+  async setFreeDelivery(user: AuthUser, id: string, free: boolean) {
+    const order = await this.prisma.order.findUnique({ where: { id }, include: { items: true } });
+    if (!order) throw new NotFoundException('Заказ не найден');
+    if (order.channel !== 'PARTNER') throw new BadRequestException('Доставка есть только у заказов партнёров');
+    if (order.paidAt) throw new BadRequestException('Заказ уже оплачен — сумму не изменить');
+    if (['REJECTED', 'CANCELLED', 'DELIVERED'].includes(order.status)) throw new BadRequestException('Заказ уже закрыт');
+    const itemsTotal = round2(order.items.reduce((s, i) => s + Number(i.sum), 0) - Number(order.discount));
+    const deliveryFee = deliveryFeeFor(itemsTotal, await this.settings.get(), free);
+    const total = round2(itemsTotal + deliveryFee);
+    const updated = await this.prisma.order.update({
+      where: { id },
+      data: {
+        freeDelivery: free,
+        deliveryFee,
+        total,
+        history: {
+          create: {
+            from: order.status,
+            to: order.status,
+            userId: user.id,
+            comment: free ? 'Менеджер сделал доставку бесплатной' : deliveryFee > 0 ? `Доставка платная: ${deliveryFee} сом` : 'Доставка бесплатная по сумме заказа',
+          },
+        },
+      },
+      include: orderInclude,
+    });
+    await this.audit.log(user.id, 'order.free_delivery', 'Order', id, { free, deliveryFee });
+    if (Number(order.deliveryFee) !== deliveryFee) {
+      await this.notifications.toUsers([order.createdById], {
+        title: `Заказ №${order.number}`,
+        body: deliveryFee === 0 ? `Доставка бесплатно. Сумма заказа: ${total} сом` : `Доставка ${deliveryFee} сом. Сумма заказа: ${total} сом`,
+        orderId: id,
+      });
+    }
     return serializeOrder(updated);
   }
 

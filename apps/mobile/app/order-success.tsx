@@ -10,8 +10,29 @@ import { deliveryPhrase } from '../src/lib/format';
 import { colors, space } from '../src/theme';
 
 export default function OrderSuccess() {
-  const { id, number, date, cafe, time } = useLocalSearchParams<{ id: string; number: string; date?: string; cafe?: string; time?: string }>();
+  const { id, number, date, cafe, time, method, paid } = useLocalSearchParams<{
+    id: string;
+    number: string;
+    date?: string;
+    cafe?: string;
+    time?: string;
+    method?: string;
+    paid?: string;
+  }>();
   const isCafe = cafe === '1';
+  const when = date ? `Доставка — ${deliveryPhrase(date)}. ` : '';
+  const partnerText =
+    method === 'CASH' || method === 'CREDIT'
+      ? `${when}Запрос на оплату ${method === 'CASH' ? 'наличными' : 'в кредит'} отправлен менеджеру. После одобрения заказ уйдёт в цех — придёт уведомление.`
+      : paid === '1'
+        ? `${when}Чек отправлен. Как только оплата поступит, менеджер подтвердит заказ и он уйдёт в цех.`
+        : `${when}Оплатите заказ — как только оплата придёт, менеджер подтвердит его и он уйдёт в цех.`;
+  const cafeText =
+    method === 'CASH'
+      ? `Приготовим к ${time ?? 'выбранному времени'}. Оплатите на кассе, когда заберёте.`
+      : paid === '1'
+        ? `Чек отправлен. Приготовим к ${time ?? 'выбранному времени'} — пришлём уведомление, когда всё будет готово.`
+        : `Приготовим к ${time ?? 'выбранному времени'} после оплаты. Пришлём уведомление, когда всё будет готово.`;
   const insets = useSafeAreaInsets();
   const pop = useRef(new Animated.Value(0)).current;
 
@@ -42,14 +63,12 @@ export default function OrderSuccess() {
             {isCafe ? `Бронь №${number} оформлена!` : `Заказ №${number} оформлен!`}
           </T>
           <T v="body" center color={colors.textMuted} style={{ maxWidth: 300, fontSize: 16, lineHeight: 24 }}>
-            {isCafe
-              ? `Приготовим к ${time ?? 'выбранному времени'}. Если выбрали QR — оплатите на следующем экране. Пришлём уведомление, когда всё будет готово.`
-              : `${date ? `Доставка — ${deliveryPhrase(date)}. ` : ''}Оплатите заказ — как только оплата придёт, менеджер подтвердит его и он уйдёт в цех.`}
+            {isCafe ? cafeText : partnerText}
           </T>
         </FadeIn>
       </View>
       <View style={{ gap: space.sm }}>
-        <Button title={isCafe ? 'Открыть бронь' : 'Оплата и статус'} onPress={() => router.replace(`/order/${id}`)} />
+        <Button title={isCafe ? 'Открыть бронь' : method === 'CASH' || method === 'CREDIT' || paid === '1' ? 'Статус заказа' : 'Оплата и статус'} onPress={() => router.replace(`/order/${id}`)} />
         <Button title="На главную" kind="ghost" onPress={() => router.replace('/')} />
       </View>
     </View>

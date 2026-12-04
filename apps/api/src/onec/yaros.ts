@@ -47,6 +47,8 @@ export interface YarosOrderSource {
   paymentMethod: string | null;
   paidAt: Date | null;
   total: number;
+  /** Платная доставка партнёру (входит в total) */
+  deliveryFee?: number;
   buyer: { name: string; nameOrg: string; phone: string | null; address: string };
   items: { productOneCId: string | null; name: string; qty: number; price: number; freeQty: number }[];
 }
@@ -89,7 +91,7 @@ export function yarosOrderId(number: number, opts: Pick<YarosOptions, 'orderPref
 }
 
 export function yarosPayMethod(method: string | null, opts: Pick<YarosOptions, 'payQr' | 'payBank'>): YarosPayMethod {
-  if (method === 'QR') return opts.payQr;
+  if (method === 'QR' || method === 'PARTIAL') return opts.payQr;
   if (method === 'BANK') return opts.payBank;
   return 'cash';
 }
@@ -121,8 +123,8 @@ export function yarosOrderBody(o: YarosOrderSource, status: YarosStatus, opts: Y
     ...yarosStatusBody(o, status, opts),
     pickup_time: cafe && o.pickupAt ? toUnix(o.pickupAt) : bishkekDateToUnix(o.deliveryDate),
     delivery_type: cafe ? 'pickup' : 'delivery',
-    // доставка своя и бесплатная: без 0 1С подставит сумму доставки из своих настроек
-    delivery_fee: 0,
+    // доставка: 250 сом до 3000 сом за товары, иначе 0. Без явного 0 1С подставит сумму доставки из своих настроек
+    delivery_fee: round2(o.deliveryFee ?? 0),
     address: o.deliveryAddress,
     comment: o.comment ?? '',
     total: round2(o.total),

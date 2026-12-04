@@ -5,7 +5,8 @@ import { Production } from '../../src/api';
 import { Header, Screen } from '../../src/components/layout';
 import { StatusChip } from '../../src/components/order';
 import { ProductionGroups } from '../../src/components/production';
-import { Card, Divider, ErrorState, SectionTitle, Skeleton, T, Touchable } from '../../src/components/ui';
+import { Button, Card, Divider, ErrorState, SectionTitle, Skeleton, T, Touchable } from '../../src/components/ui';
+import { printDocs, sheetHtml } from '../../src/lib/print';
 import { dateLong } from '../../src/lib/format';
 import { useLoad } from '../../src/lib/useLoad';
 import { colors, radius, space } from '../../src/theme';
@@ -28,6 +29,7 @@ export default function SheetScreen() {
         <ErrorState message={error ?? 'Нет данных'} onRetry={refresh} />
       ) : (
         <Screen refreshing={refreshing} onRefresh={refresh}>
+          <Button title="Распечатать накладную" icon="doc" onPress={() => printDocs(`Накладная №${data.number}`, [sheetHtml(data)])} />
           <SectionTitle title="Испечь" />
           <ProductionGroups groups={data.groups} />
           <SectionTitle title={`Заказы (${data.orders.length})`} />

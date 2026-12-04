@@ -266,11 +266,16 @@ export function PickupPicker({ branch, value, onChange }: { branch: Branch | nul
 
 /* ───────── Способ оплаты ───────── */
 
-const METHODS: Record<PaymentMethod, { icon: IconName; title: string; cafe: string; partner: string }> = {
-  QR: { icon: 'qr', title: 'QR-код', cafe: 'Оплатите сразу в приложении банка', partner: 'В приложении любого банка — сумма уже в QR' },
-  BANK: { icon: 'bank', title: 'Расчётный счёт', cafe: '', partner: 'Перевод на счёт компании, реквизиты — после оформления' },
-  CASH: { icon: 'cash', title: 'Наличные', cafe: 'Оплатите на кассе, когда заберёте', partner: 'Курьеру при доставке — после подтверждения менеджером' },
+const METHODS: Record<PaymentMethod, { icon: IconName; title: string; short: string; cafe: string; partner: string }> = {
+  QR: { icon: 'qr', title: 'QR-код', short: 'QR', cafe: 'Оплатите сразу — сумма уже в QR', partner: 'Оплатите сразу — сумма уже в QR, в банке только «Оплатить»' },
+  PARTIAL: { icon: 'qr', title: 'Частичная оплата', short: 'Часть', cafe: '', partner: 'QR без суммы: оплатите часть, остаток — в долг' },
+  CASH: { icon: 'cash', title: 'Наличные', short: 'Наличные', cafe: 'Оплатите на кассе, когда заберёте', partner: 'Курьеру при доставке. Сначала заказ одобрит менеджер' },
+  CREDIT: { icon: 'calendar', title: 'В кредит', short: 'Кредит', cafe: '', partner: 'Оплатите позже. Нужно одобрение менеджера, сумма — в долг' },
+  BANK: { icon: 'bank', title: 'Расчётный счёт', short: 'Счёт', cafe: '', partner: 'Перевод на счёт компании, реквизиты — после оформления' },
 };
+
+/** Способы оплаты партнёра (опт с доставкой) в порядке показа. */
+export const PARTNER_METHODS: PaymentMethod[] = ['QR', 'CASH', 'CREDIT'];
 
 export function PaymentPicker({
   value,
@@ -337,7 +342,7 @@ export function PaymentPanel({ order, onChanged }: { order: Order; onChanged: (o
     );
   }
   const canSwitch = !order.paidAt && !order.confirmedAt && !order.paymentClaimedAt;
-  const methods: PaymentMethod[] = cafe ? ['QR', 'CASH'] : ['QR', 'BANK', 'CASH'];
+  const methods: PaymentMethod[] = cafe ? ['QR', 'CASH'] : PARTNER_METHODS;
   const current = (order.paymentMethod ?? 'CASH') as PaymentMethod;
   const pick = async (m: PaymentMethod) => {
     if (m === current || switching) return;
@@ -357,14 +362,14 @@ export function PaymentPanel({ order, onChanged }: { order: Order; onChanged: (o
       {canSwitch && (
         <View style={{ gap: space.sm }}>
           <T v="h3">Способ оплаты</T>
-          <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
             {methods.map((m) => {
               const active = m === current;
               return (
                 <Touchable key={m} haptic onPress={() => void pick(m)} style={[styles.methodChip, active && styles.methodChipActive]} scaleTo={0.96}>
                   <Icon name={METHODS[m].icon} size={20} color={active ? colors.white : colors.mango} strokeWidth={1.8} />
                   <T v="caption" color={active ? colors.white : colors.text} style={{ fontFamily: fonts.extrabold, letterSpacing: 0 }} center>
-                    {switching === m ? '…' : METHODS[m].title}
+                    {switching === m ? '…' : cafe ? METHODS[m].title : METHODS[m].short}
                   </T>
                 </Touchable>
               );
@@ -377,12 +382,17 @@ export function PaymentPanel({ order, onChanged }: { order: Order; onChanged: (o
   );
 }
 
-function PaymentBody({ order, onChanged }: { order: Order; onChanged: (o: Order) => void }) {
+export function PaymentBody({ order, onChanged }: { order: Order; onChanged: (o: Order) => void }) {
   const pay = useQuery(Q.payment(order.id), { staleTime: 0 });
   const [busy, setBusy] = useState(false);
   const p = pay.data;
-  const method = (order.paymentMethod ?? 'CASH') as PaymentMethod;
+  const method = (METHODS[order.paymentMethod as PaymentMethod] ? order.paymentMethod : 'CASH') as PaymentMethod;
   const closed = order.status === 'CANCELLED' || order.status === 'REJECTED';
+  // к оплате — остаток: при частичной оплате часть уже пришла
+  const paidPart = order.paidAmount ?? 0;
+  const due = Math.max(0, Math.round((order.total - paidPart) * 100) / 100);
+  // погасить долг по QR: кредит одобрен или наличный заказ доставлен без оплаты
+  const debtPay = order.channel !== 'CAFE' && ((method === 'CREDIT' && !!order.confirmedAt) || (method === 'CASH' && order.status === 'DELIVERED'));
   if (closed) return null;
 
   /** Отправить чек: скриншот перевода или фото чека из галереи. Без чека оплату не проверить. */
@@ -427,12 +437,26 @@ function PaymentBody({ order, onChanged }: { order: Order; onChanged: (o: Order)
     );
   }
 
-  if (method === 'CASH') {
+  if (method === 'CREDIT' && !debtPay) {
+    return (
+      <View style={[styles.payState, { backgroundColor: colors.softYellow }]}>
+        <Icon name="calendar" size={22} color={colors.coffee} />
+        <View style={{ flex: 1 }}>
+          <T v="bodyStrong">В кредит · {money(due)}</T>
+          <T v="small" color={colors.textMuted}>
+            {order.confirmedAt ? 'Сумма записана в ваш долг. Оплатите, когда договоритесь с менеджером' : 'Менеджер подтвердит заказ — сумма запишется в ваш долг'}
+          </T>
+        </View>
+      </View>
+    );
+  }
+
+  if (method === 'CASH' && !debtPay) {
     return (
       <View style={[styles.payState, { backgroundColor: colors.softYellow }]}>
         <Icon name="cash" size={22} color={colors.coffee} />
         <View style={{ flex: 1 }}>
-          <T v="bodyStrong">Наличными · {money(order.total)}</T>
+          <T v="bodyStrong">Наличными · {money(due)}</T>
           <T v="small" color={colors.textMuted}>
             {order.channel === 'CAFE' ? 'Оплатите на кассе, когда заберёте заказ' : 'Курьеру при доставке'}
           </T>
@@ -450,12 +474,22 @@ function PaymentBody({ order, onChanged }: { order: Order; onChanged: (o: Order)
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
         <Icon name={METHODS[method].icon} size={22} color={colors.mango} strokeWidth={1.8} />
         <T v="h3" style={{ flex: 1 }}>
-          {method === 'QR' ? 'Оплата по QR' : 'Оплата на расчётный счёт'}
+          {debtPay ? 'Погасить долг по QR' : method === 'QR' ? 'Оплата по QR' : method === 'PARTIAL' ? 'Частичная оплата' : 'Оплата на расчётный счёт'}
         </T>
         <T v="h3" color={colors.mango}>
-          {money(order.total)}
+          {money(due)}
         </T>
       </View>
+      {paidPart > 0 && (
+        <T v="small" color={colors.textMuted}>
+          Уже оплачено {money(paidPart)} из {money(order.total)}
+        </T>
+      )}
+      {method === 'PARTIAL' && (
+        <T v="small" color={colors.textMuted}>
+          Оплатите сколько можете сейчас — введите сумму в банке. Остаток запишется в ваш долг.
+        </T>
+      )}
 
       {claimed ? (
         <>
@@ -495,8 +529,11 @@ function PaymentBody({ order, onChanged }: { order: Order; onChanged: (o: Order)
               </View>
             </View>
           )}
-          <Step n={1} text={method === 'QR' ? `Оплатите ${money(order.total)} по QR` : `Переведите ${money(order.total)} на счёт`} />
-          {method === 'QR' ? (
+          <Step
+            n={1}
+            text={method === 'QR' || debtPay ? `Оплатите ${money(due)} по QR` : method === 'PARTIAL' ? 'Отсканируйте QR и введите сумму' : `Переведите ${money(due)} на счёт`}
+          />
+          {method === 'QR' || method === 'PARTIAL' || debtPay ? (
             p?.qr ? (
               <QrBlock info={p} />
             ) : (
@@ -574,13 +611,15 @@ function QrBlock({ info }: { info: PaymentInfo }) {
       <T v="small" center color={colors.textMuted} style={{ maxWidth: 300 }}>
         {qr.withAmount
           ? `Отсканируйте в приложении любого банка — сумма ${money(info.amount)} уже подставлена`
-          : `Отсканируйте в приложении банка и введите сумму ${money(info.amount)}. Получатель: ${qr.recipient}`}
+          : info.method === 'PARTIAL'
+            ? `Отсканируйте в приложении банка и введите сумму (до ${money(info.amount)}). Получатель: ${qr.recipient}`
+            : `Отсканируйте в приложении банка и введите сумму ${money(info.amount)}. Получатель: ${qr.recipient}`}
       </T>
       <View style={{ flexDirection: 'row', gap: space.sm, alignSelf: 'stretch' }}>
         <Button title="Открыть банк" kind="secondary" small icon="arrowRight" onPress={open} style={{ flex: 1 }} />
         <Button title="Сохранить QR" kind="secondary" small icon="share" onPress={share} style={{ flex: 1 }} />
       </View>
-      {!qr.withAmount && <CopyRow label="Сумма" value={String(info.amount)} />}
+      {!qr.withAmount && info.method !== 'PARTIAL' && <CopyRow label="Сумма" value={String(info.amount)} />}
       <T v="small" center color={colors.textMuted} style={{ maxWidth: 320 }}>
         QR принимают приложения банков Кыргызстана: Optima24, MBank, O!Деньги, Bakai24, Элдик и другие — раздел «Оплата по QR» → «Выбрать из галереи».
       </T>
@@ -664,10 +703,28 @@ export function StaffPaymentPanel({
   onChanged?: () => void;
 }) {
   const [zoom, setZoom] = useState(false);
+  const [feeBusy, setFeeBusy] = useState(false);
   const closed = order.status === 'CANCELLED' || order.status === 'REJECTED';
   if (closed) return null;
-  const method = (order.paymentMethod ?? 'CASH') as PaymentMethod;
+  const method = (METHODS[order.paymentMethod as PaymentMethod] ? order.paymentMethod : 'CASH') as PaymentMethod;
   const receipt = photoSrc(order.receiptUrl);
+  // принимаем без денег: наличные курьеру, в кредит, частичная без чека (сумма — 0 или сколько пришло)
+  const acceptWithoutMoney = method === 'CASH' || method === 'CREDIT' || (method === 'PARTIAL' && !order.paymentClaimedAt);
+  const paidPart = order.paidAmount ?? 0;
+  const debt = order.partnerDebt?.total ?? 0;
+  const toggleFree = async () => {
+    setFeeBusy(true);
+    try {
+      await Orders.setFreeDelivery(order.id, !order.freeDelivery);
+      toast.success(order.freeDelivery ? 'Доставка снова по правилу 3000 сом' : 'Доставка бесплатная');
+      invalidateOrders();
+      onChanged?.();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setFeeBusy(false);
+    }
+  };
   const tone = order.paidAt ? colors.greenSoft : order.paymentClaimedAt ? colors.iceCube : canConfirm ? colors.softYellow : colors.white;
   return (
     <View style={[styles.payCard, { backgroundColor: tone }]}>
@@ -685,11 +742,45 @@ export function StaffPaymentPanel({
                 : canConfirm
                   ? method === 'CASH'
                     ? 'Оплата наличными при получении — примите заказ'
-                    : 'Ждём оплату'
-                  : 'Оплата наличными при получении'}
+                    : method === 'CREDIT'
+                      ? 'В кредит — примите, сумма уйдёт в долг партнёра'
+                      : method === 'PARTIAL'
+                        ? 'Частичная оплата — примите и впишите, сколько пришло'
+                        : 'Ждём оплату'
+                  : method === 'CREDIT'
+                    ? 'В кредит — сумма в долге партнёра'
+                    : paidPart > 0
+                      ? `Получено ${money(paidPart)}, осталось ${money(order.total - paidPart)}`
+                      : method === 'CASH'
+                        ? 'Оплата наличными при получении'
+                        : 'Ждём оплату'}
           </T>
         </View>
       </View>
+      {order.channel === 'PARTNER' && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+          <Icon name="truck" size={18} color={colors.textMuted} />
+          <T v="small" color={colors.textMuted} style={{ flex: 1 }}>
+            {(order.deliveryFee ?? 0) > 0 ? `Доставка ${money(order.deliveryFee)} (входит в сумму)` : order.freeDelivery ? 'Доставка бесплатно — решение менеджера' : 'Доставка бесплатно'}
+          </T>
+          {order.canSetFreeDelivery && ((order.deliveryFee ?? 0) > 0 || order.freeDelivery) && (
+            <Button title={order.freeDelivery ? 'Вернуть платную' : 'Сделать бесплатной'} kind="ghost" small loading={feeBusy} onPress={toggleFree} />
+          )}
+        </View>
+      )}
+      {debt > 0 && (
+        <View style={[styles.payState, { backgroundColor: colors.dangerSoft }]}>
+          <Icon name="info" size={20} color={colors.danger} />
+          <View style={{ flex: 1 }}>
+            <T v="bodyStrong" color={colors.danger}>
+              Долг партнёра: {money(debt)}
+            </T>
+            <T v="small" color={colors.danger}>
+              {order.partnerDebt!.orders.map((d) => `№${d.number} — ${money(d.due)}`).join(', ')}
+            </T>
+          </View>
+        </View>
+      )}
       {!!receipt && (
         <Touchable onPress={() => setZoom(true)} style={styles.receipt}>
           <Image source={{ uri: receipt }} style={{ width: 64, height: 64, borderRadius: 10 }} contentFit="cover" />
@@ -707,9 +798,9 @@ export function StaffPaymentPanel({
           Оплата не найдена: {order.paymentIssue}. Ждём новый чек
         </T>
       )}
-      {canConfirm && method === 'CASH' && <Button title="Принять заказ" icon="check" onPress={onConfirm} />}
+      {canConfirm && acceptWithoutMoney && <Button title={method === 'CREDIT' ? 'Принять в кредит' : 'Принять заказ'} icon="check" onPress={onConfirm} />}
       {/* QR и перевод: подтверждаем, только сверив чек с поступлением в банке */}
-      {canConfirm && method !== 'CASH' && order.paymentClaimedAt && (
+      {canConfirm && !acceptWithoutMoney && order.paymentClaimedAt && (
         <>
           <Button title="Деньги пришли — подтвердить" icon="check" onPress={onConfirm} />
           <Button
@@ -733,7 +824,7 @@ export function StaffPaymentPanel({
           />
         </>
       )}
-      {canConfirm && method !== 'CASH' && !order.paymentClaimedAt && (
+      {canConfirm && !acceptWithoutMoney && !order.paymentClaimedAt && (
         <Button title="Деньги пришли без чека — подтвердить" kind="secondary" small icon="check" onPress={onConfirm} />
       )}
       {!canConfirm && canMarkPaid && <Button title="Деньги получены" kind="secondary" icon="cash" small onPress={onMarkPaid} />}

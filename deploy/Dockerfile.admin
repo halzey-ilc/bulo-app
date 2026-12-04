@@ -1,0 +1,17 @@
+# Веб-панель BULO (Next.js). Адрес API зашивается при сборке: --build-arg NEXT_PUBLIC_API_URL=https://<домен>/api
+FROM node:22.12-bookworm-slim
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY apps/api/package.json apps/api/
+COPY apps/admin/package.json apps/admin/
+COPY packages/shared/package.json packages/shared/
+RUN npm ci --workspace @bulo/admin --workspace @bulo/shared --no-audit --no-fund
+COPY packages/shared packages/shared
+COPY apps/admin apps/admin
+ARG NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL NEXT_TELEMETRY_DISABLED=1
+RUN npm run build -w @bulo/shared && npm run build -w @bulo/admin
+WORKDIR /app/apps/admin
+ENV NODE_ENV=production TZ=Asia/Bishkek
+EXPOSE 3000
+CMD ["npx", "next", "start", "-p", "3000"]

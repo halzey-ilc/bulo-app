@@ -2,6 +2,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { fromDbDate, toDbDate } from './dates';
 import { PrismaService } from './prisma.service';
+import { SettingsService } from './settings.service';
 
 /** Клиент Prisma внутри транзакции или обычный. */
 type Db = Prisma.TransactionClient | PrismaService;
@@ -38,7 +39,18 @@ export function shortageMessage(short: ReturnType<typeof shortages>) {
  */
 @Injectable()
 export class PartnerStockService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+  ) {}
+
+  /**
+   * Ограничивать ли заказы партнёров выпуском цеха (настройка «partnerStockLimit»).
+   * Выключено (по умолчанию): партнёр заказывает всё из ассортимента, цех печёт под заказы.
+   */
+  async limited(): Promise<boolean> {
+    return (await this.settings.get()).partnerStockLimit;
+  }
 
   async forDate(date: string, productIds?: string[], db: Db = this.prisma, exceptOrderId?: string): Promise<Map<string, StockLine>> {
     const day = toDbDate(date);
@@ -87,6 +99,7 @@ export class PartnerStockService {
     lines: { productId: string; name: string; qty: number }[],
     exceptOrderId?: string,
   ) {
+    if (!(await this.limited())) return;
     await this.lockDate(tx, date);
     const stock = await this.forDate(date, lines.map((l) => l.productId), tx, exceptOrderId);
     const short = shortages(lines, stock);

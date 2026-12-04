@@ -8,6 +8,7 @@ import { Icon, IconName } from '../../src/components/Icon';
 import { Screen } from '../../src/components/layout';
 import { buildStories, StoriesRow } from '../../src/components/Stories';
 import { BranchChip, LoyaltyCard } from '../../src/components/cafe';
+import { PartnerCabinet } from '../../src/components/partner';
 import { useBranch, useIsCafe } from '../../src/lib/branch';
 import { Logo } from '../../src/components/Logo';
 import { FadeIn, Pulse } from '../../src/components/motion';
@@ -119,6 +120,9 @@ export default function Home() {
       {/* Активный заказ — живой статус */}
       {authed && buyer && orders.loading && <Skeleton style={{ height: 92, borderRadius: radius.xl }} />}
       {activeOrder && <ActiveOrderCard order={activeOrder} />}
+
+      {/* Кабинет партнёра: долг, месяц, средний чек, ближайшие поставки */}
+      {buyer && !cafe && !!user?.partner && <PartnerCabinet />}
 
       {cafe ? (
         <>

@@ -37,7 +37,7 @@ import {
   PaymentMethod,
   round2,
 } from './order-rules';
-import { checkPickup, localToDate } from './pickup';
+import { checkPickup, hoursOn, localToDate } from './pickup';
 import { applyCoffeePromo, loyaltyCard } from './promo';
 
 export interface OrderFilter {
@@ -316,7 +316,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
       : await this.prisma.branch.findFirst({ where: { active: true }, orderBy: { sortOrder: 'asc' } });
     if (!branch) throw new BadRequestException('Выберите филиал');
     const pickupAt = new Date(dto.pickupAt ?? '');
-    const pickupError = checkPickup(pickupAt, branch.opensAt, branch.closesAt);
+    const pickupError = checkPickup(pickupAt, branch);
     if (pickupError) throw new BadRequestException(pickupError);
     const method = dto.paymentMethod ?? 'CASH';
     if (!paymentAllowed(method, 'CAFE')) throw new BadRequestException('В кофейне можно оплатить по QR или наличными');
@@ -1207,7 +1207,7 @@ export class OrdersService implements OnModuleInit, OnModuleDestroy {
     let n = 0;
     for (const o of stale) {
       const day = o.deliveryDate.toISOString().slice(0, 10);
-      const closes = localToDate(day, o.branch?.closesAt ?? '22:00');
+      const closes = localToDate(day, o.branch ? hoursOn(o.branch, day).closesAt : '22:00');
       // через час после закрытия
       if (now.getTime() < closes.getTime() + 60 * 60_000) continue;
       // отменяет система, а не конкретный сотрудник

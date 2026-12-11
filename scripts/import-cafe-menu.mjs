@@ -27,6 +27,7 @@ const norm = (s) =>
   String(s ?? '')
     .toLowerCase()
     .replace(/ё/g, 'е')
+    .replace(/\s*\(?7 мкр\)?\s*$/i, '')
     .replace(/\s+(кж|кок-жар)\s*$/i, '')
     .replace(/\s+мл(?=[\s.,]|$)/g, '')
     .replace(/\s+/g, ' ')
@@ -58,6 +59,15 @@ const ALIASES = {
 
 /** Группа из файла → [раздел, категория кофейни] для новых товаров. */
 const GROUPS = [
+  [/блины/i, 'Кухня', 'Блины'],
+  [/панкейк/i, 'Кухня', 'Панкейки'],
+  [/печень|кукис/i, 'Кухня', 'Печенье и кукисы'],
+  [/сендвич|сэндвич|панини/i, 'Кухня', 'Сэндвичи и панини'],
+  [/смузи/i, 'Бар', 'Смузи'],
+  [/^напитки/i, 'Бар', 'Напитки'],
+  [/кофе холод/i, 'Бар', 'Холодный кофе'],
+  [/айс-?ти/i, 'Бар', 'Айс-ти'],
+  [/авторские чаи/i, 'Бар', 'Авторские чаи'],
   [/кофе горяч/i, 'Бар', 'Горячий кофе'],
   [/^матча/i, 'Бар', 'Матча'],
   [/не кофе/i, 'Бар', 'Какао и шоколад'],
@@ -78,9 +88,12 @@ const GROUPS = [
 /** Чистое название для нового товара: без хвоста филиала и лишних пробелов. */
 const cleanName = (s) =>
   String(s)
+    .replace(/\s*\(?7 мкр\)?\s*$/i, '')
     .replace(/\s+(КЖ|Кж|кж|Кок-Жар)\s*$/, '')
     .replace(/\s+/g, ' ')
     .trim();
+
+const skipped = [];
 
 async function readMenu(path) {
   const wb = new ExcelJS.Workbook();
@@ -98,9 +111,14 @@ async function readMenu(path) {
       stop = true;
       return;
     }
+    const hasUnit = typeof v[2] === 'string' && v[2].trim() !== '';
     const price = Number(v[1]);
+    if (!hasUnit && (v[1] == null || v[1] === '')) {
+      group = name; // строка без единицы и цены — заголовок группы
+      return;
+    }
     if (!Number.isFinite(price) || v[1] == null || v[1] === '') {
-      group = name;
+      skipped.push(name); // товар без цены — в меню не ставим
       return;
     }
     if (price <= 1) return; // «Сахарный сироп 1 сом» — служебная позиция кассы
@@ -143,6 +161,7 @@ try {
   console.log(`\nНовые товары (${plan.create.length}):`);
   for (const c of plan.create) console.log(`  ${c.clean}  [${c.section} / ${c.catName}]  · ${c.price} сом`);
   if (plan.newCats.size) console.log(`\nНовые категории: ${[...plan.newCats].join(', ')}`);
+  if (skipped.length) console.log(`\nБез цены, пропущены (${skipped.length}): ${skipped.join(', ')}`);
 
   if (!apply) {
     console.log('\nЭто план. Чтобы записать, добавьте --apply');

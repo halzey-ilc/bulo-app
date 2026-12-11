@@ -1,3 +1,4 @@
+import { branchSchedule } from '../../src/lib/branch';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
@@ -49,7 +50,7 @@ export default function BranchesAdmin() {
                   <View style={{ flex: 1 }}>
                     <T v="h3">{b.name}</T>
                     <T v="small" color={colors.textMuted} numberOfLines={1}>
-                      {b.address || 'Адрес не указан'} · {b.opensAt}–{b.closesAt}
+                      {b.address || 'Адрес не указан'} · {branchSchedule(b)}
                     </T>
                   </View>
                 </View>
@@ -107,6 +108,8 @@ function BranchEditor({ branch, onClose, onSaved }: { branch: AdminBranch | 'new
   const [phone, setPhone] = useState('');
   const [opensAt, setOpensAt] = useState('08:00');
   const [closesAt, setClosesAt] = useState('22:00');
+  const [weOpens, setWeOpens] = useState('');
+  const [weCloses, setWeCloses] = useState('');
   const [wh, setWh] = useState('');
   const [active, setActive] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -120,6 +123,8 @@ function BranchEditor({ branch, onClose, onSaved }: { branch: AdminBranch | 'new
     setPhone(b?.phone ?? '');
     setOpensAt(b?.opensAt ?? '08:00');
     setClosesAt(b?.closesAt ?? '22:00');
+    setWeOpens(b?.weekendOpensAt ?? '');
+    setWeCloses(b?.weekendClosesAt ?? '');
     setWh(b?.oneCWarehouseId ?? '');
     setActive(b?.active ?? true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -129,6 +134,8 @@ function BranchEditor({ branch, onClose, onSaved }: { branch: AdminBranch | 'new
   const save = async () => {
     if (name.trim().length < 2) return toast.error('Название филиала');
     if (!time.test(opensAt) || !time.test(closesAt)) return toast.error('Часы работы в формате ЧЧ:ММ');
+    const weSet = !!weOpens.trim() || !!weCloses.trim();
+    if (weSet && (!time.test(weOpens.trim()) || !time.test(weCloses.trim()))) return toast.error('Часы в выходные — в формате ЧЧ:ММ, или оставьте оба поля пустыми');
     setBusy(true);
     try {
       const dto = {
@@ -137,6 +144,8 @@ function BranchEditor({ branch, onClose, onSaved }: { branch: AdminBranch | 'new
         phone: phone.trim() || undefined,
         opensAt,
         closesAt,
+        weekendOpensAt: weSet ? weOpens.trim() : null,
+        weekendClosesAt: weSet ? weCloses.trim() : null,
         oneCWarehouseId: wh.trim(),
         active,
         ...(point ? { lat: point.lat, lng: point.lng } : {}),
@@ -172,10 +181,15 @@ function BranchEditor({ branch, onClose, onSaved }: { branch: AdminBranch | 'new
             <Icon name="chevronRight" size={18} color={colors.textSoft} />
           </Touchable>
           <Field label="Телефон филиала" value={phone} onChangeText={setPhone} keyboardType="phone-pad" placeholder="+996 …" />
-          <Label>Часы работы</Label>
+          <Label>Часы работы · Пн–Пт</Label>
           <View style={{ flexDirection: 'row', gap: space.sm }}>
             <Field label="Открытие" value={opensAt} onChangeText={setOpensAt} maxLength={5} style={{ flex: 1 }} />
             <Field label="Закрытие" value={closesAt} onChangeText={setClosesAt} maxLength={5} style={{ flex: 1 }} />
+          </View>
+          <Label>Сб–Вс (пусто — как в будни)</Label>
+          <View style={{ flexDirection: 'row', gap: space.sm }}>
+            <Field label="Открытие" value={weOpens} onChangeText={setWeOpens} maxLength={5} placeholder="09:00" style={{ flex: 1 }} />
+            <Field label="Закрытие" value={weCloses} onChangeText={setWeCloses} maxLength={5} placeholder="22:00" style={{ flex: 1 }} />
           </View>
           <Field label="Код склада в 1С" value={wh} onChangeText={setWh} autoCapitalize="none" hint="Отсюда списываются брони гостей и берутся остатки" />
           <ToggleRow title="Филиал работает" subtitle="Выключенный филиал гости не видят" value={active} onChange={setActive} icon="coffee" />

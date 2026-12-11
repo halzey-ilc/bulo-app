@@ -58,8 +58,27 @@ export async function switchBranch(b: Branch) {
   }
 }
 
-/** «08:00–22:00» и открыт ли сейчас. */
-export function branchHours(b: Pick<Branch, 'opensAt' | 'closesAt'>, now = new Date()) {
+type Hours = Pick<Branch, 'opensAt' | 'closesAt' | 'weekendOpensAt' | 'weekendClosesAt'>;
+
+/** Суббота или воскресенье сейчас в Бишкеке (UTC+6). */
+const weekendNow = (now: Date) => {
+  const d = new Date(now.getTime() + 6 * 3600_000).getUTCDay();
+  return d === 0 || d === 6;
+};
+
+/** Часы сегодня («07:00–22:00») и открыт ли филиал сейчас. В субботу и воскресенье — свои часы. */
+export function branchHours(b: Hours, now = new Date()) {
+  const we = weekendNow(now) && !!b.weekendOpensAt && !!b.weekendClosesAt;
+  const opensAt = we ? b.weekendOpensAt! : b.opensAt;
+  const closesAt = we ? b.weekendClosesAt! : b.closesAt;
   const hm = bishkekTime(now);
-  return { text: `${b.opensAt}–${b.closesAt}`, open: hm >= b.opensAt && hm < b.closesAt };
+  return { text: `${opensAt}–${closesAt}`, opensAt, closesAt, open: hm >= opensAt && hm < closesAt };
+}
+
+/** Расписание целиком: «Пн–Пт 07:00–22:00 · Сб–Вс 09:00–22:00» или «Ежедневно 08:00–22:00». */
+export function branchSchedule(b: Hours) {
+  const wd = `${b.opensAt}–${b.closesAt}`;
+  if (!b.weekendOpensAt || !b.weekendClosesAt) return `Ежедневно ${wd}`;
+  const we = `${b.weekendOpensAt}–${b.weekendClosesAt}`;
+  return we === wd ? `Ежедневно ${wd}` : `Пн–Пт ${wd} · Сб–Вс ${we}`;
 }

@@ -35,7 +35,7 @@ export function BranchChip({ light }: { light?: boolean }) {
         </T>
         <View style={[styles.dot, { backgroundColor: h.open ? '#3BB273' : colors.textSoft }]} />
         <T v="small" numberOfLines={1} color={light ? 'rgba(255,255,255,0.85)' : colors.textMuted}>
-          {h.open ? `до ${branch.closesAt}` : `с ${branch.opensAt}`}
+          {h.open ? `до ${h.closesAt}` : `с ${h.opensAt}`}
         </T>
         {branches.length > 1 && <Icon name="chevronDown" size={16} color={light ? colors.white : colors.textMuted} />}
       </Touchable>

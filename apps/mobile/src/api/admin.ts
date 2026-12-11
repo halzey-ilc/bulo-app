@@ -252,6 +252,8 @@ export interface AdminBranch {
   phone: string | null;
   opensAt: string;
   closesAt: string;
+  weekendOpensAt?: string | null;
+  weekendClosesAt?: string | null;
   priceTypeId: string;
   oneCWarehouseId: string | null;
   active: boolean;

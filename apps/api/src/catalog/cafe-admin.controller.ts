@@ -41,6 +41,9 @@ class BranchDto {
   @IsOptional() @IsString() phone?: string;
   @IsOptional() @Matches(TIME, { message: 'Время в формате ЧЧ:ММ' }) opensAt?: string;
   @IsOptional() @Matches(TIME, { message: 'Время в формате ЧЧ:ММ' }) closesAt?: string;
+  /** Суббота–воскресенье; null — как в будни */
+  @IsOptional() @Matches(TIME, { message: 'Время в формате ЧЧ:ММ' }) weekendOpensAt?: string | null;
+  @IsOptional() @Matches(TIME, { message: 'Время в формате ЧЧ:ММ' }) weekendClosesAt?: string | null;
   @IsOptional() @IsString() oneCWarehouseId?: string;
   @IsOptional() @IsBoolean() active?: boolean;
   @IsOptional() @IsInt() sortOrder?: number;

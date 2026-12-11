@@ -3,7 +3,7 @@ import { ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import { Addresses, errorMessage, Orders, PartnerDebt, PaymentMethod, PickupSlot } from '../src/api';
 import { BranchChip, PARTNER_METHODS, PaymentPicker, PickupPicker, usePromoPreview } from '../src/components/cafe';
-import { useBranch, useIsCafe } from '../src/lib/branch';
+import { useBranch, useIsCafe, branchSchedule } from '../src/lib/branch';
 import { invalidate } from '../src/lib/cache';
 import { returnAfterLogin } from '../src/lib/session';
 import { AddressPicker, PickedAddress } from '../src/components/delivery/MapPicker';
@@ -101,7 +101,7 @@ function CafeCheckout() {
           <BranchChip />
           {!!branch?.address && (
             <T v="small" color={colors.textMuted}>
-              {branch.address} · {branch.opensAt}–{branch.closesAt}
+              {branch.address} · {branchSchedule(branch)}
             </T>
           )}
         </View>

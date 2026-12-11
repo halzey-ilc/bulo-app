@@ -24,9 +24,10 @@ cat > "$DIST/manifest.json" <<'EOF'
   "icons": [{ "src": "/apple-touch-icon.png", "sizes": "1024x1024", "type": "image/png" }]
 }
 EOF
-sed -i 's|<html lang="en">|<html lang="ru">|' "$DIST/index.html"
-sed -i 's|</head>|<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="BULO"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.json"></head>|' "$DIST/index.html"
-sed -i 's|initial-scale=1, shrink-to-fit=no|initial-scale=1, maximum-scale=1, viewport-fit=cover|' "$DIST/index.html"
+sed -i.bak 's|<html lang="en">|<html lang="ru">|' "$DIST/index.html"
+sed -i.bak 's|</head>|<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default"><meta name="apple-mobile-web-app-title" content="BULO"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.json"></head>|' "$DIST/index.html"
+sed -i.bak 's|initial-scale=1, shrink-to-fit=no|initial-scale=1, maximum-scale=1, viewport-fit=cover|' "$DIST/index.html"
+rm -f "$DIST/index.html.bak"  # sed -i.bak работает и на Linux, и на macOS
 
 SSH="ssh -i $KEY -o StrictHostKeyChecking=accept-new"
 $SSH "$SSH_USER@$HOST" 'mkdir -p ~/bulo-web'

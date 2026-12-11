@@ -17,6 +17,7 @@ import { ProductImage } from '../../src/components/product';
 import { Button, Card, Divider, ErrorState, Row, Skeleton, T, Touchable } from '../../src/components/ui';
 import { dateTime, deliveryPhrase, formatPhone, money, qtyText } from '../../src/lib/format';
 import { actionKind, runConfirm, runMarkPaid, runOrderAction } from '../../src/lib/orderActions';
+import { goTab } from '../../src/lib/nav';
 import { repeatOrder } from '../../src/lib/repeat';
 import { isOffice, usePersona } from '../../src/store/auth';
 import { actionLabel, flowOf, OrderStatus, statusLabel } from '../../src/shared';
@@ -175,7 +176,7 @@ export default function OrderDetail() {
               iconColor={colors.blueberry}
               title={order.branch ? `${order.branch.name}${order.branch.address ? `, ${order.branch.address}` : ''}` : 'Самовывоз'}
               subtitle={`Самовывоз · ${orderWhen(order)}`}
-              onPress={order.branch?.address ? () => openMaps(order.branch!.address!) : undefined}
+              onPress={order.branch?.address ? () => openMaps(order.branch!.address!, order.branch, 'Bulo') : undefined}
             />
           ) : (
             <Row
@@ -298,8 +299,19 @@ export default function OrderDetail() {
 
       {(actions.length > 0 || buyer) && (
         <BottomBar>
-          {buyer && (
-            <Button title={cafe ? 'Повторить бронь' : 'Повторить заказ'} icon="repeat" kind={actions.length ? 'secondary' : 'primary'} onPress={() => repeatOrder(order)} />
+          {buyer && cafe && (
+            <>
+              <Button title="Сделать новый заказ" icon="plus" kind={actions.length ? 'secondary' : 'primary'} onPress={() => goTab('/catalog')} />
+              <Touchable onPress={() => repeatOrder(order)} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 4 }} haptic hitSlop={6}>
+                <Icon name="repeat" size={16} color={colors.mango} strokeWidth={2} />
+                <T v="small" color={colors.mango} style={{ fontFamily: fonts.bold }}>
+                  Повторить бронь
+                </T>
+              </Touchable>
+            </>
+          )}
+          {buyer && !cafe && (
+            <Button title="Повторить заказ" icon="repeat" kind={actions.length ? 'secondary' : 'primary'} onPress={() => repeatOrder(order)} />
           )}
           {actions.length > 0 && (
             <View style={{ flexDirection: 'row', gap: space.sm }}>

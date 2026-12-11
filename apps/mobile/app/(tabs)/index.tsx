@@ -9,6 +9,7 @@ import { Screen } from '../../src/components/layout';
 import { buildStories, StoriesRow } from '../../src/components/Stories';
 import { BranchChip, LoyaltyCard } from '../../src/components/cafe';
 import { PartnerCabinet } from '../../src/components/partner';
+import { DrinksTile, isDrinkCategory } from '../../src/components/drinks';
 import { useBranch, useIsCafe } from '../../src/lib/branch';
 import { Logo } from '../../src/components/Logo';
 import { FadeIn, Pulse } from '../../src/components/motion';
@@ -174,8 +175,9 @@ export default function Home() {
       {!!cats.data?.length && (
         <View style={{ gap: space.md }}>
           <SectionTitle title={cafe ? 'Меню' : 'Что печём'} />
+          {cafe && <DrinksTile categories={cats.data} products={products.data ?? []} />}
           <View style={styles.catGrid}>
-            {cats.data.map((c) => (
+            {(cafe ? cats.data.filter((c) => !isDrinkCategory(c)) : cats.data).map((c) => (
               <Touchable
                 key={c.id}
                 style={styles.catTile}
@@ -380,7 +382,7 @@ function CutoffCard({
       <View style={styles.promoTag}>
         <Icon name="clock" size={14} color={cutoff.open ? colors.mango : colors.coffee} strokeWidth={2} />
         <T v="caption" color={cutoff.open ? colors.mango : colors.coffee} style={{ fontFamily: fonts.extrabold }}>
-          {cutoff.open ? (cutoff.urgent ? 'УСПЕЙТЕ ОФОРМИТЬ' : 'ПРИЁМ ЗАКАЗОВ ОТКРЫТ') : 'ПОСЛЕ ' + cutoff.cutoffTime}
+          {cutoff.open ? (cutoff.urgent ? 'УСПЕЙТЕ ОФОРМИТЬ' : 'ПРИЁМ ЗАКАЗОВ ДЛЯ КОФЕЕН') : 'ПОСЛЕ ' + cutoff.cutoffTime}
         </T>
       </View>
       <T v="h2" color={colors.white} style={{ maxWidth: 250 }}>

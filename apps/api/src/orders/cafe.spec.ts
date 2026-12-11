@@ -1,5 +1,5 @@
 import { buildPaymentQr, elqrChecksum, extractPayload, isValidElqr, parseTlv } from '../common/elqr';
-import { checkPickup, localToDate, pickupSlots } from './pickup';
+import { checkPickup, hoursOn, localToDate, pickupSlots } from './pickup';
 import { applyCoffeePromo, loyaltyCard } from './promo';
 
 const OPTIMA =
@@ -79,7 +79,7 @@ describe('время самовывоза', () => {
   });
 
   it('ближайший слот — через 15 минут, кратно 15', () => {
-    const s = pickupSlots('08:00', '22:00', now);
+    const s = pickupSlots({ opensAt: '08:00', closesAt: '22:00' }, now);
     expect(s.today[0].time).toBe('10:30');
     expect(s.today.at(-1)!.time).toBe('21:45');
     expect(s.tomorrow[0].time).toBe('08:00');
@@ -87,12 +87,28 @@ describe('время самовывоза', () => {
 
   it('после закрытия — только завтра', () => {
     const late = new Date('2026-11-10T16:00:00Z'); // 22:00
-    expect(pickupSlots('08:00', '22:00', late).closedToday).toBe(true);
+    expect(pickupSlots({ opensAt: '08:00', closesAt: '22:00' }, late).closedToday).toBe(true);
   });
 
   it('не даёт забронировать «на сейчас» и вне часов работы', () => {
-    expect(checkPickup(new Date('2026-11-10T04:10:00Z'), '08:00', '22:00', now)).toMatch(/15 минут/);
-    expect(checkPickup(localToDate('2026-11-10', '23:00'), '08:00', '22:00', now)).toMatch(/работает/);
-    expect(checkPickup(localToDate('2026-11-10', '12:00'), '08:00', '22:00', now)).toBeNull();
+    expect(checkPickup(new Date('2026-11-10T04:10:00Z'), { opensAt: '08:00', closesAt: '22:00' }, now)).toMatch(/15 минут/);
+    expect(checkPickup(localToDate('2026-11-10', '23:00'), { opensAt: '08:00', closesAt: '22:00' }, now)).toMatch(/работает/);
+    expect(checkPickup(localToDate('2026-11-10', '12:00'), { opensAt: '08:00', closesAt: '22:00' }, now)).toBeNull();
+  });
+});
+
+describe('часы филиала в выходные', () => {
+  const b = { opensAt: '07:00', closesAt: '22:00', weekendOpensAt: '09:00', weekendClosesAt: '22:00' };
+  it('суббота и воскресенье — свои часы, будни — обычные', () => {
+    expect(hoursOn(b, '2026-12-12')).toEqual({ opensAt: '09:00', closesAt: '22:00' }); // суббота
+    expect(hoursOn(b, '2026-12-13')).toEqual({ opensAt: '09:00', closesAt: '22:00' }); // воскресенье
+    expect(hoursOn(b, '2026-12-14')).toEqual({ opensAt: '07:00', closesAt: '22:00' }); // понедельник
+    expect(hoursOn({ opensAt: '08:00', closesAt: '22:00' }, '2026-12-12').opensAt).toBe('08:00');
+  });
+  it('в пятницу вечером слоты на субботу — с 09:00', () => {
+    const fri = localToDate('2026-12-11', '23:00');
+    const s = pickupSlots(b, fri);
+    expect(s.tomorrow[0]).toMatchObject({ date: '2026-12-12', time: '09:00' });
+    expect(checkPickup(localToDate('2026-12-12', '08:00'), b, fri)).toMatch(/09:00/);
   });
 });

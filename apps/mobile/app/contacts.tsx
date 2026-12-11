@@ -7,10 +7,12 @@ import { Header, Screen } from '../src/components/layout';
 import { Logo } from '../src/components/Logo';
 import { ErrorState, Skeleton, T } from '../src/components/ui';
 import { useLoad } from '../src/lib/useLoad';
+import { Q, useQuery } from '../src/lib/queries';
 import { colors, radius, space } from '../src/theme';
 
 export default function Contacts() {
   const { data, error, loading, refresh, refreshing } = useLoad(() => Catalog.info(), []);
+  const branches = useQuery(Q.branches(), { staleTime: 5 * 60_000 });
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <Header title="Контакты" />
@@ -34,9 +36,9 @@ export default function Contacts() {
           <ErrorState message={error ?? 'Нет данных'} onRetry={refresh} />
         ) : (
           <>
-            <ContactsCard info={data} />
+            <ContactsCard info={data} branches={branches.data} />
             <View style={styles.rules}>
-              <T v="bodyStrong">Приём заказов на завтра — до {data.cutoffTime}</T>
+              <T v="bodyStrong">Приём заказов для кофеен на завтра — до {data.cutoffTime}</T>
               {!!data.minOrderSum && (
                 <T v="small" color={colors.textMuted}>
                   Минимальная сумма заказа — {data.minOrderSum.toLocaleString('ru-RU')} сом

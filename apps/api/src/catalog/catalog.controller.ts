@@ -53,7 +53,7 @@ export class CatalogController {
   @Get('branches/:id/slots')
   async slots(@Param('id') id: string) {
     const b = await this.prisma.branch.findFirstOrThrow({ where: { id } });
-    return { opensAt: b.opensAt, closesAt: b.closesAt, ...pickupSlots(b.opensAt, b.closesAt) };
+    return pickupSlots(b);
   }
 
   /** Истории на главной: гостям — для кофейни, партнёрам — для партнёров. */

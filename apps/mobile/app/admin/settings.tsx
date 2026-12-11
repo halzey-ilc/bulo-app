@@ -175,7 +175,7 @@ export default function SettingsScreen() {
 
         <Label>Приём заказов</Label>
         <Group>
-          <Field label="Приём заказов на завтра до" value={f.cutoffTime} onChangeText={set('cutoffTime')} editable={!ro} maxLength={5} placeholder="16:00" error={f.cutoffTime && !timeOk ? 'ЧЧ:ММ' : null} />
+          <Field label="Приём заказов для кофеен на завтра до" value={f.cutoffTime} onChangeText={set('cutoffTime')} editable={!ro} maxLength={5} placeholder="16:00" error={f.cutoffTime && !timeOk ? 'ЧЧ:ММ' : null} />
           {!ro && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
               {TIMES.map((t) => (

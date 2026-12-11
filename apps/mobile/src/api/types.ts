@@ -66,6 +66,9 @@ export interface Branch {
   phone: string | null;
   opensAt: string;
   closesAt: string;
+  /** Суббота–воскресенье; null — как в будни */
+  weekendOpensAt?: string | null;
+  weekendClosesAt?: string | null;
   menuSize: number;
 }
 
